@@ -10,10 +10,11 @@
 using System;
 using System.Reflection;
 
+[assembly: Microsoft.Extensions.Configuration.UserSecrets.UserSecretsIdAttribute("e82dbfc9-d5c1-459f-b4ec-231f20f1665b")]
 [assembly: System.Reflection.AssemblyCompanyAttribute("Synapz")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+fa3661664423fa300d9abdcbc53d3d798a6ae9ea")]
 [assembly: System.Reflection.AssemblyProductAttribute("Synapz")]
 [assembly: System.Reflection.AssemblyTitleAttribute("Synapz")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
