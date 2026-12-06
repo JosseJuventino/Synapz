@@ -2,6 +2,7 @@ using Discord;
 using Discord.Interactions;
 using Discord.WebSocket;
 using Microsoft.Extensions.DependencyInjection;
+using Synapz.Bot.Integrations.Twitch;
 using Synapz.Bot.Services;
 
 namespace Synapz.Bot.Infrastructure;
@@ -30,6 +31,11 @@ public static class DependencyInjection
 
         // AddHostedService es un servicio que se ejecuta en segundo plano, en este caso el bot de discord.
         services.AddHostedService<DiscordBotService>();
+
+        // Registra IHttpClientFactory, que TwitchApiService recibe en su constructor.
+        services.AddHttpClient();
+
+        services.AddSingleton<TwitchApiService>();
 
         return services;
     }
