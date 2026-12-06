@@ -9,14 +9,19 @@ public class TwitchApiService
     private readonly string _clientId;
     private readonly string _clientSecret;
 
-    public TwitchApiService( IHttpClientFactory httpClientFactory, IConfiguration configuration)
+    private TwitchTokenResponse? _cachedToken;
+    private DateTimeOffset _tokenExpiration;
+
+    private readonly SemaphoreSlim _tokenLock = new(1, 1);
+
+    public TwitchApiService(IHttpClientFactory httpClientFactory, IConfiguration configuration)
     {
         _httpClientFactory = httpClientFactory;
         _clientId = configuration["Twitch:ClientId"] ?? throw new Exception("Twitch Client ID not configured");
         _clientSecret = configuration["Twitch:ClientSecret"] ?? throw new Exception("Twitch Client Secret not configured");
     }
 
-    private async Task<TwitchTokenResponse> GetTokenTwitchAsync()
+    private async Task<TwitchTokenResponse> RequestTokenAsync()
     {
         using var client = _httpClientFactory.CreateClient();
         using var content = new FormUrlEncodedContent(new Dictionary<string, string>
@@ -33,10 +38,36 @@ public class TwitchApiService
             ?? throw new Exception("Failed to deserialize Twitch token response");
     }
 
+
+    private async Task<TwitchTokenResponse> GetTokenTwitchAsync()
+    {
+        await _tokenLock.WaitAsync();
+
+        try
+        {
+            if (_cachedToken is not null &&
+                DateTimeOffset.UtcNow < _tokenExpiration)
+            {
+                return _cachedToken;
+            }
+
+            _cachedToken = await RequestTokenAsync();
+
+            _tokenExpiration = DateTimeOffset.UtcNow
+                .AddSeconds(_cachedToken.ExpiresIn - 60);
+
+            return _cachedToken;
+        }
+        finally
+        {
+            _tokenLock.Release();
+        }
+    }
+
     public async Task<TwitchStream?> GetStreamAsync(String username)
     {
         var token = await GetTokenTwitchAsync();
-        
+
         using var client = _httpClientFactory.CreateClient();
         client.DefaultRequestHeaders.Add("Client-Id", _clientId);
         client.DefaultRequestHeaders.Add("Authorization", $"Bearer {token.AccessToken}");
@@ -48,7 +79,7 @@ public class TwitchApiService
         response.EnsureSuccessStatusCode();
         var result = await response.Content.ReadFromJsonAsync<TwitchStreamsResponse>()
             ?? throw new Exception("Failed to deserialize Twitch streams response");
-        
+
         return result?.Data.FirstOrDefault();
     }
 }

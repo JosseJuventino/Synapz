@@ -37,6 +37,9 @@ public static class DependencyInjection
 
         services.AddSingleton<TwitchApiService>();
 
+        // La que revisa cada cierto tiempo si un streamer inicio stream
+        services.AddHostedService<TwitchMonitorService>();
+
         return services;
     }
 }
