@@ -2,6 +2,8 @@ using Discord;
 using Discord.Interactions;
 using Discord.WebSocket;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+using Synapz.Bot.Integrations.Twitch;
 using Synapz.Bot.Commands;
 
 namespace Synapz.Bot.Services;
@@ -26,12 +28,16 @@ public class DiscordBotService : BackgroundService
         CancellationToken stoppingToken)
     {
         _client.Ready += OnReadyAsync;
+        _client.JoinedGuild += RegisterGuildAsync;
         _client.InteractionCreated += OnInteractionAsync;
 
-        await _interactions.AddModulesAsync(
-            typeof(GeneralModule).Assembly,
-            _services
-        );
+        if (_services.GetService<TwitchApiService>() is not null)
+            await _interactions.AddModulesAsync(typeof(GeneralModule).Assembly, _services);
+        else
+        {
+            await _interactions.AddModuleAsync<GeneralModule>(_services);
+            await _interactions.AddModuleAsync<MusicModule>(_services);
+        }
 
         var token = Environment.GetEnvironmentVariable("DISCORD_TOKEN")
             ?? throw new Exception("Token no configurado");
@@ -45,15 +51,16 @@ public class DiscordBotService : BackgroundService
     // Registrar los comandos en cada servidor al que el bot se une
     private async Task OnReadyAsync()
     {
+        var permissions = new GuildPermissions(viewChannel: true, sendMessages: true, connect: true, speak: true);
+        Console.WriteLine($"Invitar Synapz: https://discord.com/oauth2/authorize?client_id={_client.CurrentUser.Id}&scope=bot%20applications.commands&permissions={permissions.RawValue}");
         foreach (var guild in _client.Guilds)
-        {
-            await _interactions.RegisterCommandsToGuildAsync(
-                guild.Id,
-                deleteMissing: false 
-            );
+            await RegisterGuildAsync(guild);
+    }
 
-            Console.WriteLine($"Comandos registrados en {guild.Name}");
-        }
+    private async Task RegisterGuildAsync(SocketGuild guild)
+    {
+        await _interactions.RegisterCommandsToGuildAsync(guild.Id, deleteMissing: false);
+        Console.WriteLine($"Comandos registrados en {guild.Name}");
     }
 
     private async Task OnInteractionAsync(SocketInteraction interaction)
@@ -82,6 +89,7 @@ public class DiscordBotService : BackgroundService
         await base.StopAsync(cancellationToken);
 
         _client.Ready -= OnReadyAsync;
+        _client.JoinedGuild -= RegisterGuildAsync;
         _client.InteractionCreated -= OnInteractionAsync;
 
         await _client.StopAsync();

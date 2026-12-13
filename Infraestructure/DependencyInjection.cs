@@ -1,6 +1,9 @@
 using Discord;
 using Discord.Interactions;
 using Discord.WebSocket;
+using Lavalink4NET.Extensions;
+using Microsoft.Extensions.Configuration;
+using Synapz.Bot.Music;
 using Microsoft.Extensions.DependencyInjection;
 using Synapz.Bot.Integrations.Twitch;
 using Synapz.Bot.Services;
@@ -11,14 +14,14 @@ public static class DependencyInjection
 {   
     // Coleccion de servicios
     public static IServiceCollection AddBotServices(
-        this IServiceCollection services)
+        this IServiceCollection services, IConfiguration configuration)
     {
         // Servicios de Discord, singleton no necesitamos abrir una conexion nueva.
         services.AddSingleton<DiscordSocketClient>(_ =>
             new DiscordSocketClient(new DiscordSocketConfig
             {
                 // Gateway Intents eventos que debe recibir el bot.
-                GatewayIntents = GatewayIntents.Guilds
+                GatewayIntents = GatewayIntents.Guilds | GatewayIntents.GuildVoiceStates
             })
         );
 
@@ -31,14 +34,31 @@ public static class DependencyInjection
 
         // AddHostedService es un servicio que se ejecuta en segundo plano, en este caso el bot de discord.
         services.AddHostedService<DiscordBotService>();
+        services.AddLavalink();
+        services.AddSingleton<SpotifyCatalog>();
+        services.AddSingleton<SongResolver>();
+        services.AddSingleton<PlaybackAlerts>();
+        services.AddHostedService(sp => sp.GetRequiredService<PlaybackAlerts>());
+        services.ConfigureLavalink(options =>
+        {
+            options.BaseAddress = new Uri("http://127.0.0.1:2333");
+            options.Passphrase = configuration["Lavalink:Password"]
+                ?? throw new InvalidOperationException("Configurá Lavalink__Password o usá iniciar.ps1.");
+            options.ReadyTimeout = TimeSpan.FromSeconds(15);
+        });
+        services.AddSingleton(new MusicLibrary(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Synapz", "playlists")));
 
         // Registra IHttpClientFactory, que TwitchApiService recibe en su constructor.
         services.AddHttpClient();
 
-        services.AddSingleton<TwitchApiService>();
-
-        // La que revisa cada cierto tiempo si un streamer inicio stream
-        services.AddHostedService<TwitchMonitorService>();
+        if (!string.IsNullOrWhiteSpace(configuration["Twitch:ClientId"]) &&
+            !string.IsNullOrWhiteSpace(configuration["Twitch:ClientSecret"]))
+        {
+            services.AddSingleton<TwitchApiService>();
+            if (ulong.TryParse(configuration["Discord:StreamChannelId"], out _))
+                services.AddHostedService<TwitchMonitorService>();
+        }
 
         return services;
     }

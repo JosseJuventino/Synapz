@@ -1,0 +1,208 @@
+using Discord;
+using Discord.Interactions;
+using Discord.WebSocket;
+using Lavalink4NET;
+using Lavalink4NET.DiscordNet;
+using Lavalink4NET.Players;
+using Lavalink4NET.Players.Queued;
+using Lavalink4NET.Tracks;
+using Microsoft.Extensions.Logging;
+using Synapz.Bot.Music;
+
+namespace Synapz.Bot.Commands;
+
+[RequireContext(ContextType.Guild)]
+public sealed class MusicModule(IAudioService audio, MusicLibrary library, SongResolver resolver,
+    PlaybackAlerts alerts, ILogger<MusicModule> logger)
+    : InteractionModuleBase<SocketInteractionContext>
+{
+    [SlashCommand("play", "Reproducí una canción o agregala a la cola.", runMode: RunMode.Async)]
+    public Task PlayAsync([Summary("url", "Nombre y artista o enlace de YouTube, Spotify o SoundCloud")] string url) =>
+        PlayOneAsync(url);
+
+    [SlashCommand("radio", "Agregá la radio Groove Salad de SomaFM a la cola.", runMode: RunMode.Async)]
+    public Task RadioAsync() => PlayOneAsync(MusicLibrary.Radio);
+
+    private Task PlayOneAsync(string query) => RunAsync(async () =>
+    {
+        var song = SongRequest.Parse(query);
+        if (song is null)
+            return "Escribí el nombre o pegá un enlace HTTPS de una canción de YouTube, Spotify o SoundCloud.";
+        var track = await resolver.ResolveAsync(song);
+        if (track is null) return "No encontré esa canción. Probá con el título y el artista o con otro enlace.";
+        var player = await PlayerAsync(join: true);
+        if (player is null) return JoinError;
+        alerts.Listen(Context.Guild.Id, Context.Channel.Id);
+        var position = await player.PlayAsync(track);
+        var title = song.Source == SongSource.Radio ? "📻 Groove Salad · SomaFM" : Title(track);
+        var user = Context.User.Username;
+        return position == 0 ? $"▶️ Reproduciendo {title} · Pedido por {user}"
+            : $"🎶 En cola (#{position}) · {title} · Agregado por {user}";
+    });
+
+    [SlashCommand("join", "Conectá a Synapz a tu canal de voz.", runMode: RunMode.Async)]
+    public Task JoinAsync() => RunAsync(async () =>
+        await PlayerAsync(join: true) is null ? JoinError : "Conectado. Usá /play para poner música.");
+
+    [SlashCommand("leave", "Desconectá a Synapz y vaciá la cola.", runMode: RunMode.Async)]
+    public Task LeaveAsync() => ControlAsync(async player =>
+    {
+        await player.DisconnectAsync();
+        alerts.Forget(Context.Guild.Id);
+        return "Salí del canal de voz.";
+    });
+
+    [SlashCommand("pause", "Pausá la canción actual.", runMode: RunMode.Async)]
+    public Task PauseAsync() => ControlAsync(async player =>
+    {
+        if (player.CurrentTrack is null) return Empty;
+        if (player.State == PlayerState.Paused) return "Ya está en pausa.";
+        await player.PauseAsync();
+        return "⏸️ En pausa.";
+    });
+
+    [SlashCommand("resume", "Continuá la reproducción.", runMode: RunMode.Async)]
+    public Task ResumeAsync() => ControlAsync(async player =>
+    {
+        if (player.State != PlayerState.Paused) return "No hay música en pausa.";
+        await player.ResumeAsync();
+        return "▶️ Reproducción reanudada.";
+    });
+
+    [SlashCommand("skip", "Saltá a la siguiente canción.", runMode: RunMode.Async)]
+    public Task SkipAsync() => ControlAsync(async player =>
+    {
+        if (player.CurrentTrack is null) return Empty;
+        await player.SkipAsync();
+        return player.CurrentTrack is { } track ? $"▶️ {Title(track)}" : "Se terminó la cola.";
+    });
+
+    [SlashCommand("queue", "Mirá qué está sonando y qué sigue.", runMode: RunMode.Async)]
+    public Task QueueAsync() => ControlAsync(player =>
+    {
+        var next = player.Queue.Take(10).Select((item, i) => $"{i + 1}. {Title(item.Track)}");
+        return Task.FromResult($"🎵 {Title(player.CurrentTrack)}\nEn cola ({player.Queue.Count})\n" +
+            string.Join("\n", next));
+    });
+
+    [SlashCommand("shuffle", "Mezclá las canciones pendientes.", runMode: RunMode.Async)]
+    public Task ShuffleAsync() => ControlAsync(async player =>
+    {
+        if (player.Queue.Count < 2) return "Necesitás al menos dos canciones pendientes.";
+        await player.Queue.ShuffleAsync();
+        return "🔀 Cola mezclada.";
+    });
+
+    [SlashCommand("loop", "Elegí qué querés repetir.", runMode: RunMode.Async)]
+    public Task LoopAsync([Choice("Canción", "cancion"), Choice("Cola", "cola"), Choice("Desactivar", "off")] string modo)
+        => ControlAsync(player =>
+        {
+            player.RepeatMode = modo switch
+            {
+                "cancion" => TrackRepeatMode.Track,
+                "cola" => TrackRepeatMode.Queue,
+                _ => TrackRepeatMode.None
+            };
+            return Task.FromResult($"🔁 Repetición · {modo}");
+        });
+
+    [SlashCommand("lyrics", "Buscá la letra en Genius por título o por la canción actual.", runMode: RunMode.Async)]
+    public Task LyricsAsync(string? cancion = null)
+    {
+        static string Link(string text) => $"[Buscar letra en Genius](https://genius.com/search?q={Uri.EscapeDataString(text)})";
+        if (!string.IsNullOrWhiteSpace(cancion))
+            return RespondAsync(Link(Limit(cancion.Trim(), 140)), ephemeral: true);
+        return ControlAsync(player => Task.FromResult(player.CurrentTrack is { } track ? Link(Title(track)) : Empty));
+    }
+
+    [SlashCommand("playlist", "Guardá la canción y la cola, consultá tus listas o agregá una a la cola.", runMode: RunMode.Async)]
+    public Task PlaylistAsync(
+        [Choice("Guardar o reemplazar", "guardar"), Choice("Reproducir", "reproducir"), Choice("Ver listas", "ver")] string accion,
+        string? nombre = null) => RunAsync(async () =>
+    {
+        var guild = Context.Guild.Id;
+        var user = Context.User.Id;
+        var lists = await library.ReadAsync(guild, user);
+        if (accion == "ver")
+            return lists.Count == 0 ? "Todavía no tenés listas." : string.Join("\n", lists.Select(x => $"{x.Key} ({x.Value.Length})"));
+        var name = nombre?.Trim().ToLowerInvariant();
+        if (string.IsNullOrEmpty(name) || name.Length > 40) return "Dale un nombre de hasta 40 caracteres.";
+        if (accion == "guardar")
+        {
+            var player = await PlayerAsync();
+            if (player?.CurrentTrack is not { } current) return Empty;
+            if (player.Queue.Count >= MusicLibrary.MaxTracks) return "La lista admite hasta 50 canciones.";
+            var urls = player.Queue.Select(x => x.Track?.Uri?.AbsoluteUri ?? "")
+                .Prepend(current.Uri?.AbsoluteUri ?? "").ToArray();
+            if (urls.Any(url => !SongRequest.CanSave(url)))
+                return "Hay una pista sin enlace guardable.";
+            await library.SaveAsync(guild, user, name, urls);
+            return $"Guardé {name} con {urls.Length} pistas.";
+        }
+
+        if (!lists.TryGetValue(name, out var tracks)) return "No encontré esa lista.";
+        QueuedLavalinkPlayer? target = null;
+        var added = 0;
+        foreach (var url in tracks.Take(MusicLibrary.MaxTracks))
+        {
+            if (SongRequest.Parse(url) is not { Source: not SongSource.Search } song) continue;
+            var track = await resolver.ResolveAsync(song);
+            if (track is null) continue;
+            target ??= await PlayerAsync(join: true);
+            if (target is null) return JoinError;
+            alerts.Listen(guild, Context.Channel.Id);
+            await target.PlayAsync(track);
+            added++;
+        }
+        return $"Agregué {added} de {tracks.Length} pistas de {name}.";
+    });
+
+    private const string Empty = "No hay música sonando. Usá /play.";
+    private const string JoinError = "No pude entrar. Revisá que siga en tu canal y tenga permiso para conectar y hablar.";
+    private static string Limit(string value, int max) => value.Length <= max ? value : value[..max] + "…";
+    private static string Title(LavalinkTrack? track) => track is null ? "Sin pista" : Limit($"{track.Title} · {track.Author}", 130);
+
+    private Task ControlAsync(Func<QueuedLavalinkPlayer, Task<string>> action) =>
+        RunAsync(async () => await PlayerAsync() is { } player ? await action(player) : Empty);
+
+    private async Task<QueuedLavalinkPlayer?> PlayerAsync(bool join = false)
+    {
+        var channel = (Context.User as SocketGuildUser)?.VoiceChannel;
+        if (channel is null || Context.Guild.CurrentUser.VoiceChannel is { } room && room.Id != channel.Id)
+            return null;
+        var options = new PlayerRetrieveOptions(ChannelBehavior: join ? PlayerChannelBehavior.Join : PlayerChannelBehavior.None);
+        var result = await audio.Players.RetrieveAsync(Context, PlayerFactory.Queued, options);
+        return result.IsSuccess && result.Player.VoiceChannelId == channel.Id ? result.Player : null;
+    }
+
+    private async Task RunAsync(Func<Task<string>> action)
+    {
+        await DeferAsync();
+        var gate = library.GuildLock(Context.Guild.Id);
+        string message;
+        if (!await gate.WaitAsync(TimeSpan.FromSeconds(60)))
+            message = "Sigo procesando otra solicitud. Probá en unos segundos.";
+        else
+        {
+            try
+            {
+                var channel = (Context.User as SocketGuildUser)?.VoiceChannel;
+                if (channel is null || channel is SocketStageChannel)
+                    message = "Entrá primero a un canal de voz normal.";
+                else if (Context.Guild.CurrentUser.VoiceChannel is { } room && room.Id != channel.Id)
+                    message = "Entrá al canal donde estoy reproduciendo música.";
+                else if (Context.Guild.CurrentUser.GetPermissions(channel) is not { ViewChannel: true, Connect: true, Speak: true })
+                    message = "Necesito permisos para ver el canal, conectar y hablar.";
+                else
+                    message = await action();
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Error de música en {GuildId}", Context.Guild.Id);
+                message = "No pude completar el comando. Revisá Lavalink y la disponibilidad de la pista.";
+            }
+            finally { gate.Release(); }
+        }
+        await FollowupAsync(Limit(message, 1950), allowedMentions: AllowedMentions.None);
+    }
+}
