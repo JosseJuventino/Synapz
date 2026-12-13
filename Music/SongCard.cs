@@ -7,12 +7,19 @@ namespace Synapz.Bot.Music;
 // Tarjeta de canción: quién la pidió arriba, la canción con su portada y la plataforma abajo.
 public sealed class SongCard(IConfiguration config)
 {
-    public static MessageComponent Controls(SongItem item) => new ComponentBuilder()
-        .WithButton("Pausar", $"music:pause:{item.ControlId}", ButtonStyle.Secondary, new Emoji("⏸️"))
-        .WithButton("Reanudar", $"music:resume:{item.ControlId}", ButtonStyle.Success, new Emoji("▶️"))
-        .WithButton("Siguiente", $"music:skip:{item.ControlId}", ButtonStyle.Primary, new Emoji("⏭️"))
-        .WithButton("Ver cola", $"music:queue:{item.ControlId}", ButtonStyle.Secondary, new Emoji("📋"))
-        .Build();
+    public static MessageComponent Controls(SongItem item, bool paused, ulong botId)
+    {
+        // Los emojis de aplicación solo están disponibles para el bot que los creó.
+        Emote? Icon(string value) => botId == 1579077644341870644 ? Emote.Parse(value) : null;
+        return new ComponentBuilder()
+            .WithButton(paused ? "Reanudar" : "Pausar", $"music:toggle:{item.ControlId}", ButtonStyle.Primary,
+                Icon(paused ? "<:synapz_play:1581759482386448624>" : "<:synapz_pause:1581759480180510891>"))
+            .WithButton("Siguiente", $"music:skip:{item.ControlId}", ButtonStyle.Secondary,
+                Icon("<:synapz_skip:1581759484391329862>"))
+            .WithButton("Cola", $"music:queue:{item.ControlId}", ButtonStyle.Secondary,
+                Icon("<:synapz_queue:1581759486165786867>"))
+            .Build();
+    }
 
     private static readonly Dictionary<string, (uint Color, string? Icon)> Brands = new()
     {

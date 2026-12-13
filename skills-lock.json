@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "stack-diagram": {
+      "commit": "7165b892bfabc6541da626d64e2821d6e007f971",
+      "computedHash": "665cd1991a1e4eb4a756d429744c84674d1c058da3124e5144ae4f27252c5f3e",
+      "skillPath": "skills/stack-diagram/SKILL.md",
+      "source": "caru-ini/stack-diagram",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

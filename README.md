@@ -1,75 +1,148 @@
 # Synapz
 
-Bot de Discord con música compartida por servidor y avisos opcionales de Twitch.
+Synapz is a self-hosted Discord bot for listening to music together and managing a server. Members share a playback queue, save personal playlists, compare game prices, and register birthdays. Server managers can configure announcements and manage members, roles, and channels through an optional Astro dashboard.
 
-## Arranque en Windows
+[Quick start](#quick-start) · [Commands](#commands) · [Architecture](#architecture) · [Configuration](#configuration) · [Add a feature](#add-a-feature) · [Contribute](#contribute)
 
-1. Instalá el SDK de .NET 10 y Java 17 o posterior. Abrí PowerShell en la carpeta de Synapz.csproj.
-2. Ejecutá `.\iniciar.ps1`. El script compila, descarga Lavalink 4.2.2 de GitHub la primera vez, verifica el SHA-256 y espera a que responda en 127.0.0.1:2333. La contraseña de audio se genera en cada arranque.
-3. Si no existe la variable DISCORD_TOKEN, ingresá el token del bot en el campo oculto de PowerShell. No lo guardés en el repositorio. El script usa el entorno Development por defecto para cargar los secretos de Twitch.
-4. Si Synapz todavía no está en el servidor, abrí el enlace de invitación que aparece en la consola y elegí tu servidor. Verificá que pueda ver el canal, enviar mensajes, conectarse y hablar.
-5. Entrá a un canal de voz normal y probá `/play url:lofi hip hop`. Para comprobar la cola, agregá otra canción, ejecutá `/queue` y después `/skip`. Usá Ctrl+C en la consola para cerrar el bot y su proceso de audio.
+## Quick start
 
-## Primera instalación en Windows Server x64
+Use a separate Discord application and a test server for development. Synapz registers commands in each server the bot joins.
 
-1. Instalá el SDK .NET 10 y Java 17 o posterior para todos los usuarios. Java debe estar en el PATH del sistema. El servidor necesita acceso a NuGet, GitHub, maven.lavalink.dev, Discord, las fuentes de música y salida UDP para voz.
-2. Extraé el paquete y abrí PowerShell como administrador en esa carpeta. Ejecutá `.\instalar-servidor.ps1` e ingresá el token del bot cuando se solicite. Se guarda cifrado con DPAPI de la máquina y permisos restringidos. El instalador se detiene si ya existe Synapz en Program Files o una tarea del mismo nombre.
-3. Revisá la tarea programada Synapz y el archivo `C:\Program Files\Synapz\logs\bot.log`. El instalador espera la conexión a Discord. El proceso corre como Servicio local y arranca al encender Windows. No iniciés otra copia del bot con el mismo token.
-4. Probá en Discord primero una canción por nombre y después `/play url:https://youtu.be/dQw4w9WgXcQ` y `/play url:https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC`. Verificá el audio y el orden con `/queue` y `/skip`.
+1. Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), Java 17 or later, and Git. Make sure `java` and `dotnet` are on your PATH.
+2. Create a bot in the [Discord Developer Portal](https://discord.com/developers/applications). Keep the bot token private. The dashboard and third-party API keys are optional.
+3. In Windows PowerShell, run the following from your development directory.
 
-La instalación no copia secretos locales de Twitch o Spotify. Para usar las integraciones opcionales configurá los valores de producción en appsettings.Production.json en la carpeta protegida del bot y reiniciá la tarea. Twitch utiliza Twitch:ClientId, Twitch:ClientSecret y Discord:StreamChannelId.
+```powershell
+git clone https://github.com/JosseJuventino/Synapz.git
+cd Synapz
+dotnet restore
+.\iniciar.ps1
+```
 
-## Comandos
+The launcher builds the bot, downloads Lavalink 4.2.2 on first use, verifies the download, and starts it on `127.0.0.1:2333` with a generated password. Enter your bot token at the hidden prompt if `DISCORD_TOKEN` is unset.
 
-| Comando | Uso |
+4. Open the invite link printed in the console. Give the bot **View Channel**, **Send Messages**, **Embed Links**, **Connect**, and **Speak** in the test channels.
+5. Run `/ping` in a text channel. Join a regular voice channel, run `/play url:lofi hip hop`, then request a second track. Check `/queue` and try **Siguiente** on the player card. Press Ctrl+C in PowerShell to stop the bot and its audio process.
+
+**Running without PowerShell** — Start Lavalink 4.2.2 from [Lavalink/](Lavalink/application.yml) with `SYNAPZ_AUDIO_PASSWORD` set. In a second terminal, set `Lavalink__Password` to that same value and `DISCORD_TOKEN` to your development token. Run `dotnet run --project Synapz.csproj` from the repository root. Keep the audio port private.
+
+## Commands
+
+Most Discord prompts and replies are in Spanish. Use the command names below as written.
+
+| Task | Commands | What to expect |
+| --- | --- | --- |
+| Start listening | `/play`, `/join`, `/radio` | Search by artist and title, paste a YouTube, Spotify, or SoundCloud track link, or stream SomaFM Groove Salad. |
+| Control playback | `/player`, `/pause`, `/resume`, `/skip`, `/leave` | Show the current track and controls. Leaving clears the active queue. |
+| Plan the next track | `/queue`, `/shuffle`, `/loop`, `/autoplay` | See up to ten upcoming tracks. Autoplay looks for another track by the artist when the queue ends, repeat is off, and listeners remain. |
+| Keep favorites | `/playlist`, `/lyrics`, `/topmusic` | Save up to 50 tracks per playlist, search Genius, or view the server’s ten most played tracks. Radio plays are excluded. |
+| Meet members | `/perfil`, `/cumpleaños poner`, `/cumpleaños lista`, `/cumpleaños borrar` | View a profile or manage a birthday in `DD/MM` format. Synapz stores no birth year. |
+| Find deals | `/search juego:Forza Horizon` | Compare free and paid games across Steam, Xbox, and Epic Games for El Salvador. Availability varies by store. |
+| Manage the server | `/comunidad`, `/panel` | Choose announcement channels or open the dashboard. Administrative actions require appropriate Discord permissions. |
+| Check a stream | `/estado` | Look up a Twitch stream when the integration is configured. |
+
+Music controls require the same voice channel as the bot. Synapz joins self-deafened and disconnects after **two continuous minutes without human listeners**, even during playback. A returning listener resets the timer. Save a playlist before leaving if you want to keep the queue.
+
+## Architecture
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/architecture-dark.png">
+  <img src="docs/architecture.png" alt="Discord sends a play command to the .NET bot, which controls Lavalink. Lavalink looks up audio on YouTube. The bot also reads Spotify metadata, stores local JSON, and serves the Astro dashboard API.">
+</picture>
+
+[Downloadable offline diagram](docs/architecture.html) · [Light PNG](docs/architecture.png) · [Dark PNG](docs/architecture-dark.png)
+
+Follow a Spotify request through the code to see where to make a change.
+
+1. [MusicModule](Commands/MusicModule.cs) checks the caller’s voice channel and serializes playback operations per server.
+2. [SongResolver](Music/SongResolver.cs) uses [SpotifyCatalog](Music/SpotifyCatalog.cs) to identify the track. Spotify supplies metadata. Lavalink looks for playable audio on YouTube or SoundCloud, so the recording can differ from the linked version.
+3. [PlaybackAlerts](Music/PlaybackAlerts.cs) handles track events, playback counts, retries, and autoplay. [SongCard](Music/SongCard.cs) builds the Discord player UI.
+4. [Community](Services/Community.cs) persists server settings and statistics. The [dashboard API](Services/Dashboard.cs) exposes public data separately from [administrative operations](Services/DashboardAdmin.cs).
+
+The active queue and dashboard sessions live in memory. Playlists, community records, and deal history live under the runtime account’s local application data directory (`%LOCALAPPDATA%\Synapz` on Windows). Back up that directory separately and keep it outside the web root.
+
+## Configuration
+
+Set environment variables before starting the bot. Double underscores map to nested .NET configuration keys. Keep tokens and secrets out of Git, screenshots, and logs.
+
+| Environment variables | Purpose |
 | --- | --- |
-| /autoplay | Consultá el estado o elegí activar verdadero/falso desde voz. Busca otro tema del artista al finalizar la cola, si hay oyentes y no hay repetición. |
-| /topmusic | Diez pistas más reproducidas desde que se habilitó el contador. No incluye radio. |
-| /perfil | Pedidos reproducidos y fecha de ingreso. Acepta un miembro opcional. |
-| /cumpleaños poner, borrar y lista | Guardá o actualizá tu fecha en DD/MM, quitala o mirá los cumpleaños del servidor ordenados por el más próximo. Con Administrar servidor se puede indicar el miembro para cambiar la fecha de otra persona. No guarda el año. |
-| /comunidad | Con permiso Administrar servidor, seleccioná un aviso y su canal. Omití el canal para desactivarlo. |
-| /panel | Abrí el dashboard. Administradores reciben por Discord un enlace privado de un uso válido 2 minutos, con sesión de 30 minutos. |
-| /search juego | Buscá juegos de pago y gratuitos en Steam, Xbox y Epic Games. Los precios regionales de Epic se consultan en EGData y las promociones gratuitas directamente en Epic. |
-| /join y /leave | Entrar o salir y descartar la cola. /play también conecta automáticamente. |
-| /play url | Buscar por nombre en YouTube y después en SoundCloud, o pegar un enlace HTTPS de YouTube, Spotify o SoundCloud. Se admite una canción por pedido. |
-| /pause y /resume | Pausar y continuar. |
-| /skip | Pasar a la siguiente pista. |
-| /queue | Mostrar la canción actual y las siguientes 10. |
-| /shuffle | Mezclar las pistas pendientes. |
-| /loop | Repetir la canción, repetir la cola o desactivar la repetición. |
-| /playlist | Guardar la pista actual y la cola con un nombre, ver las listas propias o agregar una lista a la cola. El mismo nombre reemplaza la lista. |
-| /lyrics | Abrir una búsqueda en Genius por título o por pista actual. |
-| /radio | Agregar Groove Salad de SomaFM. Al ser una transmisión continua, usá /skip para pasar al siguiente tema. |
+| `DISCORD_TOKEN`, `Lavalink__Password` | Bot authentication and Lavalink access. The Windows launcher handles both interactively or automatically. |
+| `Spotify__ClientId`, `Spotify__ClientSecret` | Enable Spotify Web API lookups. Public metadata is the fallback. |
+| `Panel__Guild`, `Panel__Url` | Primary Discord server ID and public HTTPS origin, such as `https://bot.example.com` without a trailing slash. |
+| `Community__Members` | Enable **Server Members Intent** in the Discord application before setting this to `true` for welcomes and member data. |
+| `Panel__Welcome`, `Panel__Birthdays` | Initial text channel IDs for welcomes and birthday greetings. |
+| `Deals__ChannelId` | Initial channel for selected new deals and price drops. The service checks offers every six hours. |
+| `Twitch__ClientId`, `Twitch__ClientSecret`, `Discord__StreamChannelId` | Enable Twitch monitoring and choose the initial notification channel. |
 
-Los controles son para quienes están en el mismo canal de voz. Cada lista admite hasta 50 pistas y se guarda en %LOCALAPPDATA%\Synapz\playlists por servidor y usuario. La cola activa es temporal.
+Channel defaults apply to the server identified by `Panel__Guild` when its settings are first created. To change saved settings, use the dashboard or `/comunidad` for supported announcements. Birthday checks start at 09:00 in El Salvador. February 29 birthdays fall on February 28 in non-leap years.
 
-Al iniciar cada pista, Synapz anuncia el título y la fuente en el último canal de texto donde recibió un pedido de música. Por ejemplo, 🟢 Spotify → 🔴 YouTube indica el origen del pedido y la plataforma que aporta el audio. Las nuevas listas conservan el enlace original de Spotify.
+### Dashboard
 
-Para enlaces de canciones de Spotify, Synapz busca el título y el artista en la Web API si configuraste Spotify:ClientId y Spotify:ClientSecret. Si no están disponibles, consulta los metadatos públicos de la canción y, como último recurso, el título de oEmbed. El audio se busca en YouTube o SoundCloud y puede ser otra versión.
+Install Node.js 22.23.4 or later and npm. From the repository root, run the following to work on the pages.
 
-Si YouTube rechaza la consulta directa, Synapz busca el identificador del video y comprueba que coincida antes de buscar por título. El cliente TV con OAuth puede reproducir videos cuyos metadatos obtiene otro cliente de Lavalink.
+```sh
+cd dashboard
+npm ci
+npm run dev
+```
 
-## Ofertas de videojuegos
+The Astro dev server previews the UI. For live data and sign-in, run Synapz with the panel settings above and serve the frontend and API on the same HTTPS origin.
 
-Configurá la variable de entorno `Deals__ChannelId` con el ID de un canal de texto o anuncios y reiniciá Synapz. El bot necesita ver el canal y enviar mensajes. Si el canal bloquea los envíos para @everyone, permití «Enviar mensajes» en una excepción para Synapz. No necesita administrador. Sin la variable, los avisos quedan desactivados.
+1. Run `npm run build` inside `dashboard/`. Serve only `dashboard/dist/`. Proxy `/api/` to `http://127.0.0.1:5187/api/`, preserving the path and the `Origin` header.
+2. In Discord OAuth2 settings, enable **Public Client** and register the exact redirect URL, including the trailing slash, for example `https://bot.example.com/dashboard/`. The web login uses PKCE and the `identify` scope. Avoid logging callback query strings.
+3. Open `/` for public statistics or `/dashboard/` for administration. Managers can also request a private, single-use link with `/panel`. The link expires after two minutes and sessions expire after 30 minutes or a restart.
 
-Al iniciar y cada seis horas, Synapz consulta las ofertas destacadas de Steam y Xbox y las promociones gratuitas de Epic Games para El Salvador. Publica hasta dos por tienda en un solo resumen si hay novedades o precios menores. Guarda los últimos precios consultados en la carpeta local de datos de Synapz. Los avisos no abarcan todo el catálogo.
+The server selector requires **Manage Server**. Role changes, moderation, and channel edits also depend on the user’s permissions, the bot’s permissions, and role hierarchy.
 
-## Comunidad y dashboard
+## Add a feature
 
-Los archivos community-*.json se guardan en el directorio local de datos de Synapz y no deben servirse como archivos web. Las felicitaciones se verifican cada cinco minutos desde las 09:00 de El Salvador. En años no bisiestos, el 29 de febrero se celebra el 28.
+For a first change, try adding a read-only `/about` command. Put this method inside [GeneralModule](Commands/GeneralModule.cs), alongside `PingAsync`.
 
-Para bienvenidas habilitá Server Members Intent en Discord antes de activar Community__Members=true. Panel__Guild selecciona el servidor. Panel__Welcome y Panel__Birthdays indican los canales iniciales. Los cambios posteriores se guardan por servidor. Usá Panel__Url con el origen HTTPS sin barra final.
+```csharp
+[SlashCommand("about", "Conocé las funciones de Synapz.")]
+public async Task AboutAsync()
+{
+    await RespondAsync("Usá /play para escuchar música o /search para buscar juegos.",
+        ephemeral: true);
+}
+```
 
-Desde dashboard ejecutá npm ci y npm run build. Publicá únicamente dist y reenviá /api/ al servicio local http://127.0.0.1:5187/api/ conservando el encabezado Origin. La vista pública muestra miembros totales, ranking, reproducciones, estado de autoplay y ofertas. Se actualiza cada 30 segundos.
+Restart the development bot and run `/about` in your test server. Only the caller should see the response. [DiscordBotService](Services/DiscordBotService.cs) discovers interaction modules in the assembly and registers their commands per server. Registration uses `deleteMissing: false`, so removing a command from the code can leave an old registration in Discord.
 
-La administración privada está en /dashboard/. Para entrar desde la web, habilitá Public Client en Discord y registrá el origen HTTPS seguido de /dashboard/ como URL de retorno de OAuth2. Synapz usa PKCE y el alcance identify. También se puede entrar mediante /panel. No registres las cadenas de consulta de la URL de retorno en el proxy. Las sesiones duran 30 minutos y se invalidan al reiniciar el bot.
+For a larger change, choose the entry point that matches the behavior.
 
-El selector incluye los servidores compartidos con Synapz donde el usuario tiene Administrar servidor. Las acciones de moderación, roles y canales requieren permisos adicionales del usuario y del bot y respetan la jerarquía de roles. La administración de permisos de canales cubre ver y enviar mensajes por rol. El registro conserva los últimos 250 ingresos y acciones del panel. La gráfica conserva hasta 90 días y muestra los últimos 30 días registrados. El calendario muestra únicamente día y mes de los miembros que registraron su cumpleaños.
+| Change | Start here | Check before submitting |
+| --- | --- | --- |
+| New command or button | [Commands/](Commands/) | Keep interaction handlers small. Check permissions and handle stale button clicks. |
+| Playback or queue logic | [Music/](Music/) | Reuse the server lock and voice checks. Test with two listeners, an empty queue, and a listener in another channel. |
+| Store integration | [GameCatalog](Services/GameCatalog.cs) and [GameDealsService](Services/GameDealsService.cs) | Check regional prices, missing results, duplicates, and price drops. |
+| Background task | [Services/](Services/) | Register it in [DependencyInjection](Infraestructure/DependencyInjection.cs). Honor cancellation and isolate each server’s state. |
+| Dashboard feature | [Astro pages](dashboard/src/pages/) and [DashboardAdmin](Services/DashboardAdmin.cs) | Enforce permissions in the API. Test both an authorized manager and a member without access. |
 
-## Diagnóstico
+## Contribute
 
-- Si falla la restauración con NU1301, comprobá el acceso a api.nuget.org. La instalación del nodo también necesita api.github.com y las descargas de GitHub.
-- Si el nodo falla, revisá Lavalink\stdout.log y Lavalink\stderr.log. Dejá libre el puerto 2333. El gestor de YouTube integrado se desactiva para usar youtube-plugin.
-- Si el bot entra pero no suena, revisá los permisos del canal, que no esté silenciado por el servidor y probá /radio con la cola vacía para aislar problemas de SoundCloud.
-- Para ejecutar sin el script, iniciá Lavalink en su carpeta con SYNAPZ_AUDIO_PASSWORD y configurá Lavalink__Password en el proceso del bot con el mismo valor. Definí DISCORD_TOKEN antes de ejecutar dotnet run.
+1. Fork the repository if you need write access, clone your fork, and branch from an up-to-date `main`.
+2. Keep the change focused. Include reproduction steps for a bug or describe the user-visible behavior for a feature.
+3. Run the checks below from the repository root. Run the npm steps for dashboard changes. Exercise the affected commands in a test server and document the results.
+4. Review `git status` and `git diff`. Stage only the intended files, commit, and push the branch to your fork.
+5. Open a [pull request against main](https://github.com/JosseJuventino/Synapz/compare). Include the motivation, configuration or permission changes, test results, and redacted screenshots for UI changes.
+
+```sh
+git switch -c feature/short-description
+# Make your changes, then run the checks.
+dotnet build -c Release
+npm --prefix dashboard ci
+npm --prefix dashboard run build
+git diff --check
+```
+
+## Troubleshooting
+
+| Symptom | First check |
+| --- | --- |
+| Restore fails with `NU1301` | Check connectivity to NuGet. The launcher also needs GitHub and Lavalink’s Maven repository. |
+| Lavalink fails to start | Check Java, port 2333, and `Lavalink/stdout.log` and `Lavalink/stderr.log`. Manual launches need matching passwords. |
+| Bot connects but stays silent | Check Speak permission, server mute, and outbound UDP. Try `/radio` with an empty queue to distinguish voice issues from track lookup failures. |
+| Discord rejects `redirect_uri` | Compare the scheme, hostname, port, path, and final slash against the OAuth2 redirect registered for the same application. |
+| Windows Server deployment | For a fresh x64 installation, run [instalar-servidor.ps1](instalar-servidor.ps1) as administrator. Check the Synapz scheduled task and `C:\Program Files\Synapz\logs\bot.log`. Avoid running a second instance with the same token. |

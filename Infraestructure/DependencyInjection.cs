@@ -42,6 +42,7 @@ public static class DependencyInjection
         services.AddSingleton<SpotifyCatalog>();
         services.AddSingleton<SongResolver>();
         services.AddSingleton<PlaybackAlerts>();
+        services.AddHostedService<EmptyVoiceChannelService>();
         services.AddSingleton<SongCard>();
         services.AddSingleton<StoreEmotes>();
         services.AddSingleton<ExchangeRates>();

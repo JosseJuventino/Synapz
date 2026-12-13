@@ -38,11 +38,15 @@ public sealed class PlaybackAlerts(DiscordSocketClient client, ILogger<PlaybackA
         }
     }
 
-    public Embed Card(ulong guild, ITrackQueueItem item, bool paused = false)
+    public MessageComponent Controls(SongItem song, bool paused) =>
+        SongCard.Controls(song, paused, client.CurrentUser.Id);
+
+    public Embed Card(ulong guild, ITrackQueueItem item, bool paused)
     {
         var id = (item as SongItem)?.RequestedBy ?? 0;
         IUser? requester = id == 0 ? null : client.GetGuild(guild)?.GetUser(id) ?? (IUser?)client.GetUser(id);
-        return cards.Build(item, requester, client.CurrentUser, paused ? "En pausa" : "Sonando ahora");
+        var status = paused ? "En pausa" : "Sonando ahora";
+        return cards.Build(item, requester, client.CurrentUser, status);
     }
 
     private sealed class MusicPlayer(IPlayerProperties<QueuedLavalinkPlayer, QueuedLavalinkPlayerOptions> properties,
@@ -63,8 +67,11 @@ public sealed class PlaybackAlerts(DiscordSocketClient client, ILogger<PlaybackA
                 catch (Exception ex) { logger.LogError(ex,"No se guardó el ranking"); }
             }
             if (track is not SongItem { Quiet: true } && alerts.Stats.Read(GuildId,s=>s.Options.Announce))
-                await alerts.SendAsync(GuildId, "", alerts.Card(GuildId, track),
-                    track is SongItem song ? SongCard.Controls(song) : null);
+            {
+                var paused = State == PlayerState.Paused;
+                await alerts.SendAsync(GuildId, "", alerts.Card(GuildId, track, paused),
+                    track is SongItem song ? alerts.Controls(song, paused) : null);
+            }
         }
 
         // Se decide antes del avance automático para no interrumpir la siguiente canción.

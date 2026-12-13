@@ -17,7 +17,13 @@ public sealed class MusicModule(IAudioService audio, MusicLibrary library, SongR
     PlaybackAlerts alerts, ILogger<MusicModule> logger, Community community, SongCard cards)
     : InteractionModuleBase<SocketInteractionContext>
 {
-    private sealed record PlayerCard(Embed Embed, SongItem Item);
+    private sealed record PlayerCard(Embed Embed, MessageComponent Controls);
+
+    private PlayerCard ActiveCard(QueuedLavalinkPlayer player, SongItem item)
+    {
+        var paused = player.State == PlayerState.Paused;
+        return new(alerts.Card(Context.Guild.Id, item, paused), alerts.Controls(item, paused));
+    }
 
     [SlashCommand("play", "Reproducí una canción o agregala a la cola.", runMode: RunMode.Async)]
     public Task PlayAsync([Summary("url", "Nombre y artista o enlace de YouTube, Spotify o SoundCloud")] string url) =>
@@ -39,9 +45,8 @@ public sealed class MusicModule(IAudioService audio, MusicLibrary library, SongR
         var idle = player.CurrentTrack is null && player.Queue.IsEmpty;
         var item = track with { RequestedBy = Context.User.Id, Quiet = idle };
         var position = await player.PlayAsync(item);
-        var card = cards.Build(item, Context.User, Context.Client.CurrentUser,
-            position == 0 ? "Sonando ahora" : $"En cola · #{position}");
-        return position == 0 ? new PlayerCard(card, item) : card;
+        if (position == 0) return ActiveCard(player, item);
+        return cards.Build(item, Context.User, Context.Client.CurrentUser, $"En cola · #{position}");
     });
 
     [SlashCommand("autoplay", "Continuá con música similar al terminar la cola.", runMode: RunMode.Async)]
@@ -110,7 +115,7 @@ public sealed class MusicModule(IAudioService audio, MusicLibrary library, SongR
     {
         var player = await PlayerAsync();
         if (player?.CurrentItem is not SongItem current) return Empty;
-        return new PlayerCard(alerts.Card(Context.Guild.Id, current, player.State == PlayerState.Paused), current);
+        return ActiveCard(player, current);
     });
 
     [ComponentInteraction("music:*:*", runMode: RunMode.Async)]
@@ -120,13 +125,25 @@ public sealed class MusicModule(IAudioService audio, MusicLibrary library, SongR
         if (player?.CurrentItem is not SongItem current) return Empty;
         if (action == "queue") return await ShowQueueAsync(player);
         if (current.ControlId != id) return "Esa canción ya terminó. Usá /player para ver la actual.";
-        return action switch
+        switch (action)
         {
-            "pause" => await PausePlayerAsync(player),
-            "resume" => await ResumePlayerAsync(player),
-            "skip" => await SkipPlayerAsync(player),
-            _ => "Control desconocido."
-        };
+            case "toggle":
+            case "pause":
+            case "resume":
+                if (action == "resume" || (action == "toggle" && player.State == PlayerState.Paused))
+                    await ResumePlayerAsync(player);
+                else await PausePlayerAsync(player);
+                break;
+            case "skip": return await SkipPlayerAsync(player);
+            default: return "Control desconocido.";
+        }
+        var card = ActiveCard(player, current);
+        await Context.Interaction.ModifyOriginalResponseAsync(m =>
+        {
+            m.Embed = card.Embed;
+            m.Components = card.Controls;
+        });
+        return string.Empty;
     }, privateReply: true);
 
     [SlashCommand("shuffle", "Mezclá las canciones pendientes.", runMode: RunMode.Async)]
@@ -230,7 +247,7 @@ public sealed class MusicModule(IAudioService audio, MusicLibrary library, SongR
     private async Task RunAsync<T>(Func<Task<T>> action, bool privateReply = false)
     {
         if (privateReply && Context.Interaction is SocketMessageComponent component)
-            await component.DeferLoadingAsync(ephemeral: true);
+            await component.DeferAsync();
         else await DeferAsync();
         var gate = library.GuildLock(Context.Guild.Id);
         object message;
@@ -257,8 +274,9 @@ public sealed class MusicModule(IAudioService audio, MusicLibrary library, SongR
             }
             finally { gate.Release(); }
         }
+        if (message is "") return;
         if (message is PlayerCard active)
-            await FollowupAsync(embed: active.Embed, components: SongCard.Controls(active.Item), allowedMentions: AllowedMentions.None);
+            await FollowupAsync(embed: active.Embed, components: active.Controls, allowedMentions: AllowedMentions.None);
         else if (message is Embed card) await FollowupAsync(embed: card, allowedMentions: AllowedMentions.None);
         else await FollowupAsync(Limit((string)message, 1950), ephemeral: privateReply, allowedMentions: AllowedMentions.None);
     }
