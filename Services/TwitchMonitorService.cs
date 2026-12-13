@@ -46,11 +46,8 @@ public class TwitchMonitorService : BackgroundService
                     }
                 }
 
-                await Task.Delay(
-                    TimeSpan.FromSeconds(60),
-                    stoppingToken
-                );
             }
+            await Task.Delay(TimeSpan.FromSeconds(60), stoppingToken);
         }
     }
 

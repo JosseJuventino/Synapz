@@ -1,0 +1,33 @@
+server:
+  address: 127.0.0.1
+  port: 2333
+
+lavalink:
+  plugins:
+    - dependency: "dev.lavalink.youtube:youtube-plugin:1.18.2"
+      repository: "https://maven.lavalink.dev/releases"
+  server:
+    password: ${SYNAPZ_AUDIO_PASSWORD}
+    sources:
+      youtube: false
+      bandcamp: false
+      soundcloud: true
+      twitch: false
+      vimeo: false
+      nico: false
+      http: true
+      local: false
+    soundcloudSearchEnabled: true
+plugins:
+  youtube:
+    enabled: true
+    allowSearch: true
+    clients: [MUSIC, WEB, ANDROID_VR, WEBEMBEDDED]
+    allowDirectVideoIds: false
+    allowDirectPlaylistIds: false
+logging:
+  level:
+    root: INFO
+    lavalink: INFO
+  request:
+    enabled: false

@@ -5,6 +5,11 @@
 
 # dotenv files
 .env
+/Lavalink/*
+!/Lavalink/application.yml
+/Synapz-Windows.zip
+/appsettings.Production.json
+/discord.bin
 
 # User-specific files
 *.rsuser
