@@ -1,6 +1,7 @@
 using Discord;
 using Discord.WebSocket;
 using Lavalink4NET.Players;
+using Synapz.Bot.Music;
 using Lavalink4NET.Players.Queued;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -22,18 +23,26 @@ public sealed partial class Dashboard
         Above(actor,role.Position) && Above(actor.Guild.CurrentUser,role.Position) &&
         (actor.GuildPermissions.Administrator || (role.Permissions.RawValue & ~actor.GuildPermissions.RawValue)==0);
 
+    // Discord.Net lanza excepciones con hilos y tipos de canal que no modela (foros, medios, etc.).
+    private static ChannelPermissions Perms(SocketGuildUser user,IGuildChannel channel)
+    {
+        try { return user.GetPermissions(channel); }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException) { return ChannelPermissions.None; }
+    }
+
     private static bool Visible(SocketGuildUser user,SocketGuildChannel channel) =>
-        user.GetPermissions(channel).ViewChannel && user.Guild.CurrentUser.GetPermissions(channel).ViewChannel;
+        Perms(user,channel).ViewChannel && Perms(user.Guild.CurrentUser,channel).ViewChannel;
 
     private object Player(SocketGuild guild,SocketGuildUser user)
     {
         if(!audio.Players.TryGetPlayer<QueuedLavalinkPlayer>(guild.Id,out var p) || p==null ||
             guild.GetVoiceChannel(p.VoiceChannelId) is not {} voice || !Visible(user,voice))
             return new { connected=false };
-        return new { connected=true,channel=voice.Name, title=p.CurrentTrack?.Title, artist=p.CurrentTrack?.Author,
+        return new { connected=true,channel=voice.Name, title=p.CurrentTrack is null ? null : SongItem.Describe(p.CurrentItem).Title,
+            artist=p.CurrentTrack is null ? null : SongItem.Describe(p.CurrentItem).Artist,
             paused=p.State==PlayerState.Paused,volume=(int)Math.Round(p.Volume*100),
             position=p.Position?.RelativePosition.TotalSeconds,duration=p.CurrentTrack?.Duration.TotalSeconds,
-            queue=p.Queue.Take(30).Select(q=>q.Track?.Title).ToArray() };
+            queue=p.Queue.Take(30).Select(q=>SongItem.Describe(q).Title).ToArray() };
     }
 
     private object Snapshot(SocketGuild g,SocketGuildUser u,object channels)
@@ -55,11 +64,11 @@ public sealed partial class Dashboard
             roles=g.Roles.OrderByDescending(r=>r.Position).Select(r=>new{
                 id=r.Id.ToString(),r.Name,color=$"#{r.Colors.PrimaryColor.RawValue:X6}",edit=CanRole(u,r),r.IsEveryone,
                 permissions=r.Permissions.ToList().Select(p=>p.ToString()) }),
-            rooms=g.Channels.Where(c=>Visible(u,c)).OrderBy(c=>c.Position).Select(c=>new {
+            rooms=g.Channels.Where(c=>c is not SocketThreadChannel && Visible(u,c)).OrderBy(c=>c.Position).Select(c=>new {
                 id=c.Id.ToString(),c.Name,kind=c is SocketCategoryChannel?"Categoría":c is SocketVoiceChannel?"Voz":"Texto",
                 category=(c as INestedChannel)?.CategoryId?.ToString(),
-                edit=u.GetPermissions(c).ManageChannel && g.CurrentUser.GetPermissions(c).ManageChannel,
-                access=u.GetPermissions(c).ManageRoles && g.CurrentUser.GetPermissions(c).ManageRoles,
+                edit=Perms(u,c).ManageChannel && Perms(g.CurrentUser,c).ManageChannel,
+                access=Perms(u,c).ManageRoles && Perms(g.CurrentUser,c).ManageRoles,
                 overrides=c.PermissionOverwrites.Where(o=>o.TargetType==PermissionTarget.Role)
                     .Select(o=>new{id=o.TargetId.ToString(),view=o.Permissions.ViewChannel.ToString(),send=o.Permissions.SendMessages.ToString()}) }),
             days=stats.Days,top=stats.Top(),plays=stats.Songs.Values.Sum(x=>x.Count),events=stats.Events,
@@ -132,18 +141,18 @@ public sealed partial class Dashboard
             return true;
         }
         if(action.StartsWith("channel-") && channel!=null && Visible(u,channel) &&
-            u.GetPermissions(channel).ManageChannel && g.CurrentUser.GetPermissions(channel).ManageChannel)
+            Perms(u,channel).ManageChannel && Perms(g.CurrentUser,channel).ManageChannel)
         {
             if(action=="channel-rename" && name.Length>0)await channel.ModifyAsync(p=>p.Name=name,request);
             else if(action=="channel-delete")await channel.DeleteAsync(request);
             else if(action=="channel-access" && role!=null && (role.IsEveryone || CanRole(u,role)) &&
-                u.GetPermissions(channel).ManageRoles && g.CurrentUser.GetPermissions(channel).ManageRoles)
+                Perms(u,channel).ManageRoles && Perms(g.CurrentUser,channel).ManageRoles)
             {
                 var current=channel.GetPermissionOverwrite(role)??OverwritePermissions.InheritAll;
                 var view=Enum.Parse<PermValue>(Field("view"));
                 var send=Enum.Parse<PermValue>(Field("send"));
                 if(!Enum.IsDefined(view)||!Enum.IsDefined(send)||
-                    send==PermValue.Allow && (!u.GetPermissions(channel).SendMessages||!g.CurrentUser.GetPermissions(channel).SendMessages))return false;
+                    send==PermValue.Allow && (!Perms(u,channel).SendMessages||!Perms(g.CurrentUser,channel).SendMessages))return false;
                 await channel.AddPermissionOverwriteAsync(role,current.Modify(viewChannel:view,sendMessages:send),request);
             }
             else return false;

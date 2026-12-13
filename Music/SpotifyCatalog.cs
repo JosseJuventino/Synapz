@@ -9,13 +9,18 @@ using System.Text.RegularExpressions;
 
 namespace Synapz.Bot.Music;
 
+public sealed record SpotifyTrack(string Title, string Artist, string? Cover)
+{
+    public string Query => $"{Title} {Artist}".Trim();
+}
+
 public sealed class SpotifyCatalog(IHttpClientFactory clients, IConfiguration config, ILogger<SpotifyCatalog> log)
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string? _token;
     private DateTimeOffset _expires;
 
-    public async Task<string?> FindAsync(string id)
+    public async Task<SpotifyTrack?> FindAsync(string id)
     {
         using var http = clients.CreateClient("spotify");
         http.Timeout = TimeSpan.FromSeconds(7);
@@ -32,7 +37,8 @@ public sealed class SpotifyCatalog(IHttpClientFactory clients, IConfiguration co
                 using var response = await http.SendAsync(request);
                 response.EnsureSuccessStatusCode();
                 var track = await response.Content.ReadFromJsonAsync<Track>();
-                if (track is { Artists.Length: > 0 }) return $"{track.Name} {track.Artists[0].Name}";
+                if (track is { Artists.Length: > 0 })
+                    return new(track.Name, track.Artists[0].Name, track.Album?.Images?.FirstOrDefault()?.Url);
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
             {
@@ -49,7 +55,8 @@ public sealed class SpotifyCatalog(IHttpClientFactory clients, IConfiguration co
                 RegexOptions.IgnoreCase).Groups[1].Value).Trim();
             var title = Meta("og:title");
             var artist = Meta("music:musician_description");
-            if (title.Length > 0 && artist.Length > 0) return $"{title} {artist}";
+            var cover = Meta("og:image");
+            if (title.Length > 0 && artist.Length > 0) return new(title, artist, cover.Length > 0 ? cover : null);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
@@ -59,7 +66,8 @@ public sealed class SpotifyCatalog(IHttpClientFactory clients, IConfiguration co
         using var result = await http.GetAsync($"https://open.spotify.com/oembed?url={url}");
         if (result.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
         result.EnsureSuccessStatusCode();
-        return (await result.Content.ReadFromJsonAsync<Embed>())?.Title;
+        var embed = await result.Content.ReadFromJsonAsync<Embed>();
+        return embed?.Title is { Length: > 0 } name ? new(name, "", embed.ThumbnailUrl) : null;
     }
 
     private async Task<string> TokenAsync(HttpClient http, string client, string secret)
@@ -84,6 +92,9 @@ public sealed class SpotifyCatalog(IHttpClientFactory clients, IConfiguration co
     }
 
     private record Artist(string Name);
-    private record Track(string Name, Artist[] Artists);
-    private record Embed(string Title);
+    private record Image(string Url);
+    private record Album(Image[]? Images);
+    private record Track(string Name, Artist[] Artists, Album? Album);
+    private record Embed(string? Title,
+        [property: System.Text.Json.Serialization.JsonPropertyName("thumbnail_url")] string? ThumbnailUrl);
 }

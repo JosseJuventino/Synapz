@@ -39,6 +39,7 @@ public class DiscordBotService : BackgroundService
             await _interactions.AddModuleAsync<MusicModule>(_services);
             await _interactions.AddModuleAsync<GameModule>(_services);
             await _interactions.AddModuleAsync<CommunityModule>(_services);
+            await _interactions.AddModuleAsync<BirthdayModule>(_services);
         }
 
         var token = Environment.GetEnvironmentVariable("DISCORD_TOKEN")
@@ -54,6 +55,7 @@ public class DiscordBotService : BackgroundService
     private async Task OnReadyAsync()
     {
         var permissions = new GuildPermissions(viewChannel: true, sendMessages: true, connect: true, speak: true);
+        _ = _services.GetRequiredService<StoreEmotes>().EnsureAsync();
         Console.WriteLine($"Invitar Synapz: https://discord.com/oauth2/authorize?client_id={_client.CurrentUser.Id}&scope=bot%20applications.commands&permissions={permissions.RawValue}");
         foreach (var guild in _client.Guilds)
             await RegisterGuildAsync(guild);

@@ -14,9 +14,11 @@ namespace Synapz.Bot.Commands;
 
 [RequireContext(ContextType.Guild)]
 public sealed class MusicModule(IAudioService audio, MusicLibrary library, SongResolver resolver,
-    PlaybackAlerts alerts, ILogger<MusicModule> logger, Community community)
+    PlaybackAlerts alerts, ILogger<MusicModule> logger, Community community, SongCard cards)
     : InteractionModuleBase<SocketInteractionContext>
 {
+    private sealed record PlayerCard(Embed Embed, SongItem Item);
+
     [SlashCommand("play", "Reproducí una canción o agregala a la cola.", runMode: RunMode.Async)]
     public Task PlayAsync([Summary("url", "Nombre y artista o enlace de YouTube, Spotify o SoundCloud")] string url) =>
         PlayOneAsync(url);
@@ -24,7 +26,7 @@ public sealed class MusicModule(IAudioService audio, MusicLibrary library, SongR
     [SlashCommand("radio", "Agregá la radio Groove Salad de SomaFM a la cola.", runMode: RunMode.Async)]
     public Task RadioAsync() => PlayOneAsync(MusicLibrary.Radio);
 
-    private Task PlayOneAsync(string query) => RunAsync(async () =>
+    private Task PlayOneAsync(string query) => RunAsync<object>(async () =>
     {
         var song = SongRequest.Parse(query);
         if (song is null)
@@ -34,11 +36,12 @@ public sealed class MusicModule(IAudioService audio, MusicLibrary library, SongR
         var player = await PlayerAsync(join: true);
         if (player is null) return JoinError;
         alerts.Listen(Context.Guild.Id, Context.Channel.Id);
-        var position = await player.PlayAsync(track with { RequestedBy = Context.User.Id });
-        var title = song.Source == SongSource.Radio ? "📻 Groove Salad · SomaFM" : Title(track.Track);
-        var user = Context.User.Username;
-        return position == 0 ? $"✅ Pedido de {user} recibido · {SongItem.Label(track)}"
-            : $"🎶 En cola (#{position}) · {title} · {SongItem.Label(track)} · Agregado por {user}";
+        var idle = player.CurrentTrack is null && player.Queue.IsEmpty;
+        var item = track with { RequestedBy = Context.User.Id, Quiet = idle };
+        var position = await player.PlayAsync(item);
+        var card = cards.Build(item, Context.User, Context.Client.CurrentUser,
+            position == 0 ? "Sonando ahora" : $"En cola · #{position}");
+        return position == 0 ? new PlayerCard(card, item) : card;
     });
 
     [SlashCommand("autoplay", "Continuá con música similar al terminar la cola.", runMode: RunMode.Async)]
@@ -64,37 +67,67 @@ public sealed class MusicModule(IAudioService audio, MusicLibrary library, SongR
     });
 
     [SlashCommand("pause", "Pausá la canción actual.", runMode: RunMode.Async)]
-    public Task PauseAsync() => ControlAsync(async player =>
+    public Task PauseAsync() => ControlAsync(PausePlayerAsync);
+    private static async Task<string> PausePlayerAsync(QueuedLavalinkPlayer player)
     {
         if (player.CurrentTrack is null) return Empty;
         if (player.State == PlayerState.Paused) return "Ya está en pausa.";
         await player.PauseAsync();
         return "⏸️ En pausa.";
-    });
+    }
 
     [SlashCommand("resume", "Continuá la reproducción.", runMode: RunMode.Async)]
-    public Task ResumeAsync() => ControlAsync(async player =>
+    public Task ResumeAsync() => ControlAsync(ResumePlayerAsync);
+    private static async Task<string> ResumePlayerAsync(QueuedLavalinkPlayer player)
     {
         if (player.State != PlayerState.Paused) return "No hay música en pausa.";
         await player.ResumeAsync();
         return "▶️ Reproducción reanudada.";
-    });
+    }
 
     [SlashCommand("skip", "Saltá a la siguiente canción.", runMode: RunMode.Async)]
-    public Task SkipAsync() => ControlAsync(async player =>
+    public Task SkipAsync() => ControlAsync(SkipPlayerAsync);
+    private static async Task<string> SkipPlayerAsync(QueuedLavalinkPlayer player)
     {
         if (player.CurrentTrack is null) return Empty;
         await player.SkipAsync();
         return player.CurrentTrack is { } track ? $"▶️ {Title(track)}" : "Se terminó la cola.";
-    });
+    }
 
     [SlashCommand("queue", "Mirá qué está sonando y qué sigue.", runMode: RunMode.Async)]
-    public Task QueueAsync() => ControlAsync(player =>
+    public Task QueueAsync() => ControlAsync(ShowQueueAsync);
+    private static Task<string> ShowQueueAsync(QueuedLavalinkPlayer player)
     {
-        var next = player.Queue.Take(10).Select((item, i) => $"{i + 1}. {SongItem.Label(item)} · {Title(item.Track)}");
-        return Task.FromResult($"🎵 {Title(player.CurrentTrack)} · {SongItem.Label(player.CurrentItem)}\nEn cola ({player.Queue.Count})\n" +
-            string.Join("\n", next));
+        static string Line(ITrackQueueItem? item) => SongItem.Describe(item) is var m
+            ? Format.Sanitize(Limit(m.Artist.Length > 0 ? $"{m.Title} · {m.Artist}" : m.Title, 120)) : "";
+        var next = player.Queue.Take(10).Select((item, i) => $"`{i + 1}.` {Line(item)}");
+        return Task.FromResult($"**Sonando** {Line(player.CurrentItem)}\n" +
+            (player.Queue.Count == 0 ? "La cola está vacía." : $"**Siguen** ({player.Queue.Count})\n" + string.Join("\n", next)));
+    }
+
+    [SlashCommand("player", "Mostrá la canción actual y sus controles.", runMode: RunMode.Async)]
+    public Task PlayerCardAsync() => RunAsync<object>(async () =>
+    {
+        var player = await PlayerAsync();
+        if (player?.CurrentItem is not SongItem current) return Empty;
+        return new PlayerCard(alerts.Card(Context.Guild.Id, current, player.State == PlayerState.Paused), current);
     });
+
+    [ComponentInteraction("music:*:*", runMode: RunMode.Async)]
+    public Task MusicButtonAsync(string action, string id) => RunAsync<string>(async () =>
+    {
+        var player = await PlayerAsync();
+        if (player?.CurrentItem is not SongItem current) return Empty;
+        if (action == "queue") return await ShowQueueAsync(player);
+        if (current.ControlId != id) return "Esa canción ya terminó. Usá /player para ver la actual.";
+        return action switch
+        {
+            "pause" => await PausePlayerAsync(player),
+            "resume" => await ResumePlayerAsync(player),
+            "skip" => await SkipPlayerAsync(player),
+            _ => "Control desconocido."
+        };
+    }, privateReply: true);
 
     [SlashCommand("shuffle", "Mezclá las canciones pendientes.", runMode: RunMode.Async)]
     public Task ShuffleAsync() => ControlAsync(async player =>
@@ -191,11 +224,16 @@ public sealed class MusicModule(IAudioService audio, MusicLibrary library, SongR
         return result.IsSuccess && result.Player.VoiceChannelId == channel.Id ? result.Player : null;
     }
 
-    private async Task RunAsync(Func<Task<string>> action)
+    private Task RunAsync(Func<Task<string>> action) => RunAsync<object>(async () => await action());
+
+    // La acción devuelve texto o una tarjeta (Embed).
+    private async Task RunAsync<T>(Func<Task<T>> action, bool privateReply = false)
     {
-        await DeferAsync();
+        if (privateReply && Context.Interaction is SocketMessageComponent component)
+            await component.DeferLoadingAsync(ephemeral: true);
+        else await DeferAsync();
         var gate = library.GuildLock(Context.Guild.Id);
-        string message;
+        object message;
         if (!await gate.WaitAsync(TimeSpan.FromSeconds(60)))
             message = "Sigo procesando otra solicitud. Probá en unos segundos.";
         else
@@ -210,7 +248,7 @@ public sealed class MusicModule(IAudioService audio, MusicLibrary library, SongR
                 else if (Context.Guild.CurrentUser.GetPermissions(channel) is not { ViewChannel: true, Connect: true, Speak: true })
                     message = "Necesito permisos para ver el canal, conectar y hablar.";
                 else
-                    message = await action();
+                    message = (await action())!;
             }
             catch (Exception ex)
             {
@@ -219,6 +257,9 @@ public sealed class MusicModule(IAudioService audio, MusicLibrary library, SongR
             }
             finally { gate.Release(); }
         }
-        await FollowupAsync(Limit(message, 1950), allowedMentions: AllowedMentions.None);
+        if (message is PlayerCard active)
+            await FollowupAsync(embed: active.Embed, components: SongCard.Controls(active.Item), allowedMentions: AllowedMentions.None);
+        else if (message is Embed card) await FollowupAsync(embed: card, allowedMentions: AllowedMentions.None);
+        else await FollowupAsync(Limit((string)message, 1950), ephemeral: privateReply, allowedMentions: AllowedMentions.None);
     }
 }

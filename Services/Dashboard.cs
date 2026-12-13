@@ -53,11 +53,12 @@ public sealed partial class Dashboard(Community community, DiscordSocketClient c
                     response.ContentType="application/json";
                     response.Headers["Cache-Control"]="no-store";
                     var data = await Handle(ctx.Request,response,token);
-                    await JsonSerializer.SerializeAsync(response.OutputStream,data,JsonSerializerOptions.Web,token);
+                    var bytes = JsonSerializer.SerializeToUtf8Bytes(data,JsonSerializerOptions.Web);
+                    await response.OutputStream.WriteAsync(bytes,token);
                 }
                 catch (Exception ex)
                 {
-                    log.LogWarning("Error del panel {Type}",ex.GetType().Name);
+                    log.LogWarning("Error del panel en {Path}: {Type} {Message}",ctx.Request.Url?.AbsolutePath,ex.GetType().Name,ex.Message);
                     try {response.StatusCode=ex is Discord.Net.HttpException ? 403 : 400;}
                     catch (InvalidOperationException) {}
                 }
@@ -133,8 +134,8 @@ public sealed partial class Dashboard(Community community, DiscordSocketClient c
         if(guild==null || !((IGuild)guild).Available)return Deny(403);
         var user=guild.GetUser(session.User);
         if (user==null || !user.GuildPermissions.ManageGuild) return Deny(403);
-        var channels=guild.TextChannels.Where(c=>user.GetPermissions(c).ViewChannel &&
-            guild.CurrentUser.GetPermissions(c) is { ViewChannel:true,SendMessages:true,EmbedLinks:true })
+        var channels=guild.TextChannels.Where(c=>Perms(user,c).ViewChannel &&
+            Perms(guild.CurrentUser,c) is { ViewChannel:true,SendMessages:true,EmbedLinks:true })
             .Select(c=>new { id=c.Id.ToString(), c.Name }).ToArray();
         if(path=="/api/admin")return Snapshot(guild,user,channels);
         if(path=="/api/player")return Player(guild,user);

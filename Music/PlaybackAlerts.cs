@@ -10,7 +10,7 @@ using Synapz.Bot.Services;
 namespace Synapz.Bot.Music;
 
 public sealed class PlaybackAlerts(DiscordSocketClient client, ILogger<PlaybackAlerts> log,
-    SongResolver resolver, MusicLibrary library, Community community)
+    SongResolver resolver, MusicLibrary library, Community community, SongCard cards)
 {
     private Community Stats => community;
     private bool HasListeners(ulong channel) => client.GetChannel(channel) is SocketVoiceChannel voice &&
@@ -23,19 +23,26 @@ public sealed class PlaybackAlerts(DiscordSocketClient client, ILogger<PlaybackA
     public QueuedLavalinkPlayer Create(IPlayerProperties<QueuedLavalinkPlayer, QueuedLavalinkPlayerOptions> properties)
         => new MusicPlayer(properties, this, resolver, library, log);
 
-    private async Task SendAsync(ulong guild, string text)
+    private async Task SendAsync(ulong guild, string text, Embed? embed = null, MessageComponent? controls = null)
     {
         if (!_channels.TryGetValue(guild, out var channelId) ||
             client.GetChannel(channelId) is not IMessageChannel channel) return;
         try
         {
-            await channel.SendMessageAsync(text.Length > 1900 ? text[..1900] : text,
-                allowedMentions: AllowedMentions.None);
+            await channel.SendMessageAsync(text.Length > 1900 ? text[..1900] : text, embed: embed,
+                allowedMentions: AllowedMentions.None, components: controls);
         }
         catch (Exception ex)
         {
             log.LogWarning(ex, "No se pudo enviar el aviso de audio en {Guild}", guild);
         }
+    }
+
+    public Embed Card(ulong guild, ITrackQueueItem item, bool paused = false)
+    {
+        var id = (item as SongItem)?.RequestedBy ?? 0;
+        IUser? requester = id == 0 ? null : client.GetGuild(guild)?.GetUser(id) ?? (IUser?)client.GetUser(id);
+        return cards.Build(item, requester, client.CurrentUser, paused ? "En pausa" : "Sonando ahora");
     }
 
     private sealed class MusicPlayer(IPlayerProperties<QueuedLavalinkPlayer, QueuedLavalinkPlayerOptions> properties,
@@ -55,10 +62,9 @@ public sealed class PlaybackAlerts(DiscordSocketClient client, ILogger<PlaybackA
                     playing.Title, playing.Author, (track as SongItem)?.RequestedBy ?? 0); }
                 catch (Exception ex) { logger.LogError(ex,"No se guardó el ranking"); }
             }
-            var title = track is SongItem { Request.Source: SongSource.Radio }
-                ? "Groove Salad" : $"{playing.Title} · {playing.Author}";
-            if (alerts.Stats.Read(GuildId,s=>s.Options.Announce))
-                await alerts.SendAsync(GuildId, $"▶️ **Reproduciendo** {Format.Sanitize(title)}\n{SongItem.Label(track)}");
+            if (track is not SongItem { Quiet: true } && alerts.Stats.Read(GuildId,s=>s.Options.Announce))
+                await alerts.SendAsync(GuildId, "", alerts.Card(GuildId, track),
+                    track is SongItem song ? SongCard.Controls(song) : null);
         }
 
         // Se decide antes del avance automático para no interrumpir la siguiente canción.

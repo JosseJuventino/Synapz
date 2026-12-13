@@ -79,24 +79,6 @@ public sealed class CommunityModule(Community community, Dashboard dashboard) : 
     [ComponentInteraction("profile:top")]
     public Task ProfileTopAsync() => ShowTopAsync(true);
 
-    [SlashCommand("cumpleaños","Registrá día y mes para recibir una felicitación pública, consultalos o borralos.")]
-    public Task BirthdayAsync([Summary("fecha","DD/MM para registrar o borrar para eliminar. Sin fecha para consultar.")] string? fecha = null)
-    {
-        var guild = Context.Guild.Id;
-        var id = Context.User.Id;
-        if (fecha == null)
-            return RespondAsync(community.Read(guild,s => s.Member(id).Birthday) is { } d ?
-                $"Tu cumpleaños es el {d.Replace('-','/')}. Usá /cumpleaños fecha:borrar para quitarlo." :
-                "Usá /cumpleaños fecha:15/08 para recibir tu felicitación pública.",ephemeral:true);
-        var erase = fecha.Trim().Equals("borrar",StringComparison.OrdinalIgnoreCase);
-        if (!erase && !DateOnly.TryParseExact(fecha.Trim()+"/2000","dd/MM/yyyy",System.Globalization.CultureInfo.InvariantCulture,
-            System.Globalization.DateTimeStyles.None,out _))
-            return RespondAsync("Usá día y mes en formato DD/MM, por ejemplo 09/12.",ephemeral:true);
-        community.Update(guild,s => s.People[id] = s.Member(id) with { Birthday=erase ? null : fecha.Trim().Replace('/','-') });
-        return RespondAsync(erase ? "Borré tu cumpleaños." : community.Read(guild,s => s.Birthdays) == 0 ?
-            "Fecha guardada. Falta configurar el canal con /comunidad." : "Fecha guardada. Te felicitaremos en el servidor a partir de las 9 de la mañana de El Salvador.",ephemeral:true);
-    }
-
     [SlashCommand("comunidad","Configurá o desactivá los avisos del servidor.")]
     [RequireUserPermission(GuildPermission.ManageGuild)]
     [DefaultMemberPermissions(GuildPermission.ManageGuild)]

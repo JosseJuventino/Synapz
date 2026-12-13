@@ -37,7 +37,7 @@ async function start(){
     if(!servers.length)return login('No encontramos servidores de Synapz donde tengas el permiso Administrar servidor.');
     for(const g of servers)guild.add(new Option(g.name,g.id,false,g.id===hash.get('guild')));
     await refresh();
-  }catch{login(q.size||hash.size?'No se pudo validar el acceso. Usá /panel en Discord para generar un enlace nuevo.':'También podés entrar con el enlace privado de /panel en Discord.');}
+  }catch(error){console.error(error);login(q.size||hash.size?'No se pudo validar el acceso. Usá /panel en Discord para generar un enlace nuevo.':'También podés entrar con el enlace privado de /panel en Discord.');}
 }
 $('signin').onclick=async()=>{try{location.assign((await api('oauth')).url)}catch{toast('Acceso temporalmente no disponible.')}};
 $('logout').onclick=async()=>{try{await api('logout');location.replace('/')}catch{toast('No se pudo cerrar la sesión.')}};
@@ -139,7 +139,7 @@ function message(birthday:boolean){
 function calendar(){
   const people=data.members.filter((m:any)=>m.birthday).sort((a:any,b:any)=>a.birthday.split('-').reverse().join('').localeCompare(b.birthday.split('-').reverse().join('')));
   return '<div class="split">'+message(true)+'<article><h2>Calendario</h2><p>Felicitaciones a partir de las 9:00 de El Salvador</p>'+
-    (people.map((m:any)=>'<div class="record">'+tag(m.birthday.replace('-','/'))+person(m)+'</div>').join('')||'Todavía no hay fechas. Cada miembro puede registrarse con /cumpleaños.')+'</article></div>';
+    (people.map((m:any)=>'<div class="record">'+tag(m.birthday.replace('-','/'))+person(m)+'</div>').join('')||'Todavía no hay fechas. Cada miembro puede registrarse con /cumpleaños poner.')+'</article></div>';
 }
 function music(){
   return '<div class="split"><article><div id="player"></div>'+setting(checkbox('autoplay','Autoplay al terminar la cola',data.autoplay)+checkbox('announce','Anunciar cada canción',data.options.announce))+'</article>'+

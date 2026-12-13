@@ -5,7 +5,7 @@ using Synapz.Bot.Services;
 namespace Synapz.Bot.Commands;
 
 [RequireContext(ContextType.Guild)]
-public sealed class GameModule(GameCatalog catalog) : InteractionModuleBase<SocketInteractionContext>
+public sealed class GameModule(GameCatalog catalog, StoreEmotes emotes, ExchangeRates rates) : InteractionModuleBase<SocketInteractionContext>
 {
     [SlashCommand("search", "Buscá un juego y compará precios para El Salvador.", runMode: RunMode.Async)]
     public async Task SearchAsync([Summary("juego", "Nombre del juego, por ejemplo Forza Horizon")] string juego)
@@ -17,12 +17,15 @@ public sealed class GameModule(GameCatalog catalog) : InteractionModuleBase<Sock
             return;
         }
         await DeferAsync();
-        var (games, failed) = await catalog.SearchAsync(name, CancellationToken.None);
-        await FollowupAsync(components: BuildResults(name, games, failed),
+        var search = catalog.SearchAsync(name, CancellationToken.None);
+        var mxn = await rates.PesosAsync();
+        var (games, failed) = await search;
+        await FollowupAsync(components: BuildResults(name, games, failed, emotes.For, mxn),
             flags: MessageFlags.ComponentsV2, allowedMentions: AllowedMentions.None);
     }
 
-    internal static MessageComponent BuildResults(string name, GameCatalog.Match[] games, string[] failed)
+    internal static MessageComponent BuildResults(string name, GameCatalog.Match[] games, string[] failed,
+        Func<string, string>? icon = null, decimal? mxn = null)
     {
         var term = Uri.EscapeDataString(name);
         var groups = games.GroupBy(g => g.Title.Trim(), StringComparer.OrdinalIgnoreCase).ToArray();
@@ -36,7 +39,8 @@ public sealed class GameModule(GameCatalog catalog) : InteractionModuleBase<Sock
         foreach (var group in groups)
         {
             var title = group.Key.Length > 120 ? group.Key[..120] + "…" : group.Key;
-            var prices = group.Select(g => $"[{g.Store[(g.Store.IndexOf(' ') + 1)..]}]({g.Url})  ·  {g.Price}");
+            var prices = group.Select(g => $"{icon?.Invoke(g.Store)}[{g.Store[(g.Store.IndexOf(' ') + 1)..]}]({g.Url})  ·  {g.Price}" +
+                (g.Usd is > 0 && mxn is { } rate ? $"\n-# ≈ {ExchangeRates.Pesos(g.Usd.Value, rate)}" : ""));
             var text = $"**{Format.Sanitize(title)}**\n" + string.Join("\n", prices);
             var image = group.Select(g => g.Artwork).FirstOrDefault(url =>
                 Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == "https");
@@ -45,7 +49,8 @@ public sealed class GameModule(GameCatalog catalog) : InteractionModuleBase<Sock
                 [new TextDisplayBuilder(text)]));
         }
         var status = failed.Length == 0 ? "" : $"Sin respuesta de {string.Join(", ", failed)}. ";
-        card.WithSeparator().WithTextDisplay($"-# {status}Epic Games · Precios regionales vía EGData");
+        card.WithSeparator().WithTextDisplay($"-# {status}Epic Games · Precios regionales vía EGData" +
+            (mxn is { } r ? $"  ·  1 USD ≈ {r:0.00} MXN" : ""));
         var links = new ActionRowBuilder()
             .WithButton("Steam", style: ButtonStyle.Link, url: $"https://store.steampowered.com/search/?term={term}&cc=SV")
             .WithButton("Xbox", style: ButtonStyle.Link, url: $"https://www.xbox.com/es-SV/search/results?q={term}")

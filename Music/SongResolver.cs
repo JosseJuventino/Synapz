@@ -9,29 +9,44 @@ using System.Text.RegularExpressions;
 namespace Synapz.Bot.Music;
 
 // Cada pedido conserva sus propios intentos, incluso si se repite el mismo tema en la cola.
+public sealed record SongMeta(string Title, string Artist, string? Cover, string? Url);
+
 public sealed record SongItem(LavalinkTrack Track, string Query, int Next, string[] Tried) : ITrackQueueItem
 {
     public TrackReference Reference => new(Track);
     public SongRequest? Request { get; init; }
     public ulong RequestedBy { get; init; }
+    public string ControlId { get; } = Guid.NewGuid().ToString("N");
 
-    public static string Label(ITrackQueueItem? item)
+    // Datos que ve el usuario: los de Spotify cuando el pedido vino de ahí, si no los de la pista.
+    public SongMeta? Meta { get; init; }
+    // La respuesta de /play ya muestra la tarjeta, así que el aviso automático se omite.
+    public bool Quiet { get; init; }
+
+    public static SongMeta Describe(ITrackQueueItem? item)
     {
-        var source = (item as SongItem)?.Request?.Source;
-        var audio = item?.Track?.SourceName?.ToLowerInvariant() switch
-        {
-            "youtube" => "🔴 YouTube",
-            "soundcloud" => "🟠 SoundCloud",
-            _ => "🎵 Audio"
-        };
-        return source switch
-        {
-            SongSource.Spotify => $"🟢 Spotify → {audio}",
-            SongSource.Radio => "📻 SomaFM",
-            SongSource.YouTube when item?.Track?.SourceName == "soundcloud" => $"🔴 YouTube → {audio}",
-            _ => audio
-        };
+        var track = item?.Track;
+        var cover = track?.ArtworkUri?.AbsoluteUri ??
+            (track?.SourceName == "youtube" ? $"https://i.ytimg.com/vi/{track.Identifier}/hqdefault.jpg" : null);
+        if ((item as SongItem)?.Request?.Source == SongSource.Radio)
+            return new("Groove Salad", "SomaFM", null, "https://somafm.com/groovesalad/");
+        if ((item as SongItem)?.Meta is { } meta)
+            return meta with { Artist = meta.Artist.Length > 0 ? meta.Artist : track?.Author ?? "", Cover = meta.Cover ?? cover };
+        return new(track?.Title ?? "Sin pista", track?.Author ?? "", cover, track?.Uri?.AbsoluteUri);
     }
+
+    // Plataforma desde la que se pidió la canción, sin mostrar por dónde se obtiene el audio.
+    public static string Source(ITrackQueueItem? item) => (item as SongItem)?.Request?.Source switch
+    {
+        SongSource.Spotify => "Spotify",
+        SongSource.Radio => "SomaFM",
+        _ => item?.Track?.SourceName?.ToLowerInvariant() switch
+        {
+            "youtube" => "YouTube",
+            "soundcloud" => "SoundCloud",
+            _ => "Audio"
+        }
+    };
 
     public static string SaveUrl(ITrackQueueItem? item) =>
         item is SongItem { Request: { Source: SongSource.Spotify } request }
@@ -46,16 +61,19 @@ public sealed class SongResolver(IAudioService audio, SpotifyCatalog spotify, IH
 
     public async Task<SongItem?> ResolveAsync(SongRequest song)
     {
-        var result = await ResolveTrackAsync(song);
-        return result is null ? null : result with { Request = song };
+        SpotifyTrack? info = null;
+        if (song.Source == SongSource.Spotify && (info = await spotify.FindAsync(song.Value)) is null) return null;
+        var result = await ResolveTrackAsync(song, info?.Query);
+        return result is null ? null : result with { Request = song,
+            Meta = info is null ? null : new(info.Title, info.Artist, info.Cover, $"https://open.spotify.com/track/{song.Value}") };
     }
 
-    private async Task<SongItem?> ResolveTrackAsync(SongRequest song)
+    private async Task<SongItem?> ResolveTrackAsync(SongRequest song, string? spotifyQuery)
     {
         var query = song.Value;
         string? preferred = null;
         if (song.Source == SongSource.Spotify)
-            query = await spotify.FindAsync(song.Value) ?? "";
+            query = spotifyQuery ?? "";
         else if (song.Source != SongSource.Search)
         {
             var direct = await FindAsync(query, TrackSearchMode.None);
@@ -92,7 +110,7 @@ public sealed class SongResolver(IAudioService audio, SpotifyCatalog spotify, IH
     public async Task<SongItem?> RetryAsync(SongItem song)
     {
         var result = await SearchAsync(song.Query, song.Next, song.Tried, null);
-        return result is null ? null : result with { Request = song.Request, RequestedBy = song.RequestedBy };
+        return result is null ? null : result with { Request = song.Request, RequestedBy = song.RequestedBy, Meta = song.Meta };
     }
 
     public async Task<SongItem?> RelatedAsync(LavalinkTrack previous, Queue<string> recent, CancellationToken token)

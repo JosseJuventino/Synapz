@@ -11,7 +11,7 @@ public sealed record Deal(string Store, string Title, string Url, decimal Regula
 
 public sealed class GameCatalog(IHttpClientFactory clients, ILogger<GameCatalog> log)
 {
-    public record Match(string Store, string Title, string Url, string Price, string? Artwork = null);
+    public record Match(string Store, string Title, string Url, string Price, string? Artwork = null, decimal? Usd = null);
 
     public async Task<(Match[] Games, string[] Failed)> SearchAsync(string query, CancellationToken token)
     {
@@ -27,7 +27,7 @@ public sealed class GameCatalog(IHttpClientFactory clients, ILogger<GameCatalog>
                 ? $"**{price:F2} {currency}**  `−{Math.Round(100 * (regular - price) / regular)}%`  ~~{regular:F2}~~"
                 : $"**{price:F2} {currency}**";
         static Match FromDeal(Deal game) => new(game.Store, game.Title, game.Url,
-            Price(game.Regular, game.Price, game.Currency), game.Artwork);
+            Price(game.Regular, game.Price, game.Currency), game.Artwork, game.Currency == "USD" ? game.Price : null);
         static IEnumerable<Match> SteamMatches(string body)
         {
             foreach (var game in JsonNode.Parse(body)!["items"]!.AsArray())
@@ -37,7 +37,8 @@ public sealed class GameCatalog(IHttpClientFactory clients, ILogger<GameCatalog>
                 yield return new("🔵 Steam", (string)game["name"]!, $"https://store.steampowered.com/app/{(int)game["id"]!}/",
                     p?["final"] == null ? "Consultar precio" :
                     Price((decimal)p["initial"]! / 100, (decimal)p["final"]! / 100, (string)p["currency"]!),
-                    (string?)game["tiny_image"]);
+                    (string?)game["tiny_image"],
+                    p?["final"] != null && (string?)p["currency"] == "USD" ? (decimal)p["final"]! / 100 : null);
             }
         }
         async Task<(Match[] Games, string? Error)> Fetch(string store, string url, Func<string, IEnumerable<Match>> parse)
@@ -97,7 +98,8 @@ public sealed class GameCatalog(IHttpClientFactory clients, ILogger<GameCatalog>
                     return new("⬛ Epic Games", (string)game["title"]!,
                         $"https://store.epicgames.com/es-ES/p/{Uri.EscapeDataString(slug.Split('/')[0])}",
                         Price(regular / divisor, amount / divisor, "USD"),
-                        (string?)game["keyImages"]?.AsArray().FirstOrDefault(x => (string?)x?["type"] == "Thumbnail")?["url"]);
+                        (string?)game["keyImages"]?.AsArray().FirstOrDefault(x => (string?)x?["type"] == "Thumbnail")?["url"],
+                        amount / divisor);
                 }
                 var matches = await Task.WhenAll(candidates.Select(Details));
                 return (matches.OfType<Match>().ToArray(), null);
@@ -153,7 +155,8 @@ public sealed class GameCatalog(IHttpClientFactory clients, ILogger<GameCatalog>
             if ((long?)game?["discount_expiration"] <= DateTimeOffset.UtcNow.ToUnixTimeSeconds()) continue;
             yield return new("🔵 Steam", (string)game!["name"]!,
                 $"https://store.steampowered.com/app/{(int)game["id"]!}/",
-                (decimal)game["original_price"]! / 100, (decimal)game["final_price"]! / 100, (string)game["currency"]!);
+                (decimal)game["original_price"]! / 100, (decimal)game["final_price"]! / 100, (string)game["currency"]!,
+                Artwork: (string?)game["header_image"]);
         }
     }
 

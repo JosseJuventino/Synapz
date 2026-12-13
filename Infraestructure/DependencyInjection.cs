@@ -42,6 +42,9 @@ public static class DependencyInjection
         services.AddSingleton<SpotifyCatalog>();
         services.AddSingleton<SongResolver>();
         services.AddSingleton<PlaybackAlerts>();
+        services.AddSingleton<SongCard>();
+        services.AddSingleton<StoreEmotes>();
+        services.AddSingleton<ExchangeRates>();
         services.ConfigureLavalink(options =>
         {
             options.BaseAddress = new Uri("http://127.0.0.1:2333");

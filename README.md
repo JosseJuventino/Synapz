@@ -26,7 +26,7 @@ La instalación no copia secretos locales de Twitch o Spotify. Para usar las int
 | /autoplay | Consultá el estado o elegí activar verdadero/falso desde voz. Busca otro tema del artista al finalizar la cola, si hay oyentes y no hay repetición. |
 | /topmusic | Diez pistas más reproducidas desde que se habilitó el contador. No incluye radio. |
 | /perfil | Pedidos reproducidos y fecha de ingreso. Acepta un miembro opcional. |
-| /cumpleaños | Registrá DD/MM para recibir una felicitación pública, consultá sin argumentos o usá borrar. No guarda el año. |
+| /cumpleaños poner, borrar y lista | Guardá o actualizá tu fecha en DD/MM, quitala o mirá los cumpleaños del servidor ordenados por el más próximo. Con Administrar servidor se puede indicar el miembro para cambiar la fecha de otra persona. No guarda el año. |
 | /comunidad | Con permiso Administrar servidor, seleccioná un aviso y su canal. Omití el canal para desactivarlo. |
 | /panel | Abrí el dashboard. Administradores reciben por Discord un enlace privado de un uso válido 2 minutos, con sesión de 30 minutos. |
 | /search juego | Buscá juegos de pago y gratuitos en Steam, Xbox y Epic Games. Los precios regionales de Epic se consultan en EGData y las promociones gratuitas directamente en Epic. |

@@ -3,12 +3,14 @@ using Discord.WebSocket;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using System.Globalization;
+using System.Net.Http.Json;
 using System.Text.Json;
 
 namespace Synapz.Bot.Services;
 
 public sealed class GameDealsService(DiscordSocketClient client, GameCatalog catalog, Dashboard dashboard, Community community,
-    ILogger<GameDealsService> log) : BackgroundService
+    ExchangeRates rates, IConfiguration config, ILogger<GameDealsService> log) : BackgroundService
 {
     public record History(DateTimeOffset Checked, Dictionary<string, decimal> Prices);
 
@@ -17,6 +19,7 @@ public sealed class GameDealsService(DiscordSocketClient client, GameCatalog cat
         var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Synapz");
         var next=DateTimeOffset.MinValue;
         Deal[] deals=[];
+        decimal? mxn=null;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -27,6 +30,7 @@ public sealed class GameDealsService(DiscordSocketClient client, GameCatalog cat
                         deals=await catalog.ReadAsync("SV",stoppingToken);
                         if(deals.Length==0)throw new InvalidDataException("Sin ofertas disponibles");
                         dashboard.Offers=Select(deals,new());
+                        mxn=await rates.PesosAsync(stoppingToken);
                         next=DateTimeOffset.UtcNow.AddHours(6);
                     }
                     Directory.CreateDirectory(directory);
@@ -50,7 +54,8 @@ public sealed class GameDealsService(DiscordSocketClient client, GameCatalog cat
                         var state = JsonSerializer.Serialize(new History(DateTimeOffset.UtcNow, prices));
                         await File.WriteAllTextAsync(path + ".tmp", state, stoppingToken);
                         if (selected.Length > 0)
-                            await channel.SendMessageAsync(Render(selected), allowedMentions: AllowedMentions.None);
+                            await channel.SendMessageAsync("**Ofertas de juegos** · El Salvador",
+                                embeds: Render(selected, mxn, config["Panel:Url"]), allowedMentions: AllowedMentions.None);
                         File.Move(path + ".tmp", path, true);
                         log.LogInformation("Ofertas SV: {Count} consultadas, {Sent} anunciadas en {Channel}",
                             deals.Length, selected.Length, channelId);
@@ -74,17 +79,33 @@ public sealed class GameDealsService(DiscordSocketClient client, GameCatalog cat
             .GroupBy(x => x.Store).SelectMany(g => g.OrderByDescending(x => x.Discount)
                 .ThenBy(x => x.Price).Take(2)).OrderByDescending(x => x.Discount).ToArray();
 
-    public static string Render(Deal[] deals)
+    private static readonly Dictionary<string, (uint Color, string Icon)> Stores = new()
     {
-        var lines = deals.Select(x =>
-        {
-            var title = Format.Sanitize(x.Title.ReplaceLineEndings(" "));
-            if (title.Length > 75) title = title[..75] + "…";
-            var price = x.Price == 0 ? "**GRATIS**" :
-                $"~~{x.Regular:F2}~~ → **{x.Price:F2} {x.Currency}** (−{x.Discount}%)";
-            var end = x.Until is { } date ? $" · Hasta <t:{date.ToUnixTimeSeconds()}:f>" : "";
-            return $"{x.Store} · **[{title}](<{x.Url}>)**\n{price}{end}";
-        });
-        return "🎮 **Ofertas de juegos · El Salvador 🇸🇻**\n\n" + string.Join("\n\n", lines);
-    }
+        ["Steam"] = (0x1B2838, "steam"),
+        ["Xbox"] = (0x107C10, "xbox"),
+        ["Epic Games"] = (0x2A2A2A, "epic"),
+    };
+
+
+    public static Embed[] Render(Deal[] deals, decimal? mxn, string? site) => deals.Take(10).Select(x =>
+    {
+        var store = Stores.Keys.FirstOrDefault(name => x.Store.EndsWith(name, StringComparison.Ordinal)) ?? x.Store;
+        var (color, icon) = Stores.GetValueOrDefault(store, (0x5865F2u, ""));
+        var title = x.Title.ReplaceLineEndings(" ");
+        if (title.Length > 120) title = title[..120] + "…";
+        var pesos = mxn is { } rate && x.Currency == "USD" && x.Price > 0
+            ? $"\n≈ {ExchangeRates.Pesos(x.Price, rate)}" : "";
+        var price = x.Price == 0 ? "**Gratis**" :
+            $"~~{x.Regular:F2}~~ **{x.Price:F2} {x.Currency}** · −{x.Discount}%{pesos}";
+        var end = x.Until is { } date ? $"\nHasta <t:{date.ToUnixTimeSeconds()}:f>" : "";
+        var embed = new EmbedBuilder()
+            .WithColor(color)
+            .WithAuthor(store, icon.Length > 0 && site?.StartsWith("https://", StringComparison.Ordinal) == true
+                ? $"{site}/icons/{icon}.png" : null)
+            .WithTitle(title)
+            .WithDescription(price + end);
+        if (Uri.TryCreate(x.Url, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps) embed.WithUrl(url.AbsoluteUri);
+        if (Uri.TryCreate(x.Artwork, UriKind.Absolute, out var art) && art.Scheme == Uri.UriSchemeHttps) embed.WithThumbnailUrl(art.AbsoluteUri);
+        return embed.Build();
+    }).ToArray();
 }
