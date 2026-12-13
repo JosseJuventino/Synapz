@@ -11,30 +11,27 @@ public class TwitchMonitorService : BackgroundService
     private readonly TwitchApiService _twitch;
     private readonly DiscordSocketClient _client;
 
-    private readonly ulong _channelId;
-
-    private readonly string[] _streamers =
-    {
-        "josseb10",
-        "gus_rmro"
-    };
+    private readonly Community _community;
 
     private readonly Dictionary<string, string?> _lastStreams = new();
 
-    public TwitchMonitorService(TwitchApiService twitch, DiscordSocketClient client, IConfiguration config)
+    public TwitchMonitorService(TwitchApiService twitch, DiscordSocketClient client, Community community)
     {
         _twitch = twitch;
         _client = client;
-        _channelId = ulong.Parse(config["Discord:StreamChannelId"] ?? throw new Exception("Canal no configurado"));
+        _community=community;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
         {
-            if (_client.ConnectionState == ConnectionState.Connected && _client.GetChannel(_channelId) is SocketTextChannel channel)
+            if (_client.ConnectionState == ConnectionState.Connected)
+            foreach(var guild in _client.Guilds)
             {
-                foreach (var username in _streamers)
+                var settings=_community.Read(guild.Id,s=>s.Options);
+                if(!ulong.TryParse(settings.Twitch,out var id) || guild.GetTextChannel(id) is not {} channel) continue;
+                foreach (var username in settings.Streamers.Split(',',StringSplitOptions.RemoveEmptyEntries))
                 {
                     try
                     {
@@ -55,9 +52,10 @@ public class TwitchMonitorService : BackgroundService
     {
         var stream = await _twitch.GetStreamAsync(username);
 
-        if (!_lastStreams.TryGetValue(username, out var lastId))
+        var key=$"{channel.Id}:{username}";
+        if (!_lastStreams.TryGetValue(key, out var lastId))
         {
-            _lastStreams[username] = stream?.Id;
+            _lastStreams[key] = stream?.Id;
             return;
         }
 
@@ -66,7 +64,7 @@ public class TwitchMonitorService : BackgroundService
 
         await SendNotificationAsync(stream, channel);
 
-        _lastStreams[username] = stream.Id;
+        _lastStreams[key] = stream.Id;
     }
 
     private async Task SendNotificationAsync(TwitchStream stream, SocketTextChannel channel)

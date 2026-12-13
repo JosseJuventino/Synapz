@@ -1,0 +1,88 @@
+---
+import '@fontsource-variable/manrope';
+import {AudioLines, Users, Headphones, Disc3, Radio, Gamepad2, Music2, SlidersHorizontal, Copy, X, ArrowUpRight} from 'lucide-astro';
+const stats = [[Users,'Miembros','members'],[Headphones,'Reproducciones','plays'],[Disc3,'Pistas distintas','tracks'],[Radio,'Autoplay','autoplay']] as const;
+const commands = [['play','Pedí una canción'],['autoplay','Seguí escuchando al terminar la cola'],['topmusic','Consultá el ranking'],['perfil','Mirá tus estadísticas'],['cumpleaños','Guardá tu día y mes'],['search','Compará precios de juegos']];
+---
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="robots" content="noindex,nofollow"/><title>Synapz · Panel de comunidad</title>
+</head>
+<body>
+<header><nav>
+  <a href="/" class="logo"><AudioLines size={32}/>Synapz</a>
+  <a href="#musica">Música</a><a href="#juegos">Ofertas</a><a href="#comandos">Comandos</a>
+  <a href="/dashboard/" class="cta"><SlidersHorizontal size={17}/> Administrar</a>
+</nav></header>
+<main>
+  <section class="hero">
+    <div class="vinyl" aria-hidden="true"><div><AudioLines size={52}/></div></div>
+    <div class="intro">
+      <div id="status" role="status">Conectando…</div>
+      <h1>Tu comunidad<br/>en <em>Synapz</em></h1>
+      <a class="cta" href="#comandos">Explorar comandos <ArrowUpRight size={18}/></a>
+    </div>
+  </section>
+  <div class="stats">{stats.map(([Icon,label,key])=><article><Icon size={21}/><strong id={key}>—</strong><span>{label}</span></article>)}</div>
+  <div class="grid">
+    <section id="musica"><h2><Music2/> Top music</h2><p>Las más escuchadas del servidor</p>
+      <div id="ranking"></div>
+      <div id="empty" hidden>
+        <div class="wave" aria-hidden="true">{Array.from({length:42},(_,i)=><i style={'height:'+(12+Math.abs(48*Math.sin(i*.43)*Math.cos(i*.17)))+'px'}></i>)}</div>
+        <h3>El ranking empieza con vos</h3><p>Pedí la primera canción en Discord.</p>
+        <button data-copy="/play"><Copy size={15}/> Copiar /play</button>
+      </div>
+    </section>
+    <section id="juegos"><h2><Gamepad2/> Ofertas de juegos</h2><p>El Salvador · Precios en USD</p>
+      <div id="filters">{['Todas','Steam','Xbox','Epic Games'].map((x,i)=><button aria-pressed={i===0} data-store={x}>{x}</button>)}</div>
+      <div id="offers">Consultando tiendas…</div>
+    </section>
+  </div>
+  <section id="comandos"><h2>Comandos de Discord</h2><p>Elegí un comando para copiarlo y usarlo en el servidor.</p>
+    <div class="commands">{commands.map(([cmd,label])=><button data-copy={'/'+cmd}><span><b>/{cmd}</b>{label}</span><Copy size={16}/></button>)}</div>
+  </section>
+  <footer>Synapz <span id="updated"></span></footer>
+</main>
+<div role="status" id="toast" hidden></div>
+<script>
+  import '../panel';
+</script>
+</body></html>
+<style is:global>
+*{box-sizing:border-box}html{color-scheme:dark;scroll-padding-top:24px}
+body{margin:0;background:#0c0b12;color:#f7f6ff;font:15px 'Manrope Variable',sans-serif;--muted:#b1adc3;--line:#302e3d;--accent:#b59aff}
+main,nav{width:min(1120px,92%);margin:auto}a{text-decoration:none;color:inherit}header{border-bottom:1px solid var(--line)}
+nav,.logo,button,.cta,h2,footer,.row,#filters{display:flex;align-items:center;gap:10px}
+nav{min-height:80px;gap:32px;color:var(--muted);font-weight:700}
+.logo{font-size:25px;letter-spacing:-1px;color:white;margin-right:auto}.logo svg,h2 svg,.stats svg,b,em{color:var(--accent)}
+button,.cta,select{font:inherit;font-weight:700;background:#211f2e;color:white;border-radius:12px;padding:10px 16px;border:1px solid #413e54;cursor:pointer;min-height:44px}
+button:hover,.row[href]:hover,select:hover{background:#332950}nav a:hover{color:white}:focus-visible{outline:3px solid #cdbaff;outline-offset:3px}
+.hero{position:relative;isolation:isolate;overflow:hidden;margin:32px 0 18px;padding:36px 5%;background:radial-gradient(ellipse at 80% 130%,#f886bc,transparent 44%),linear-gradient(112deg,#19152b 15%,#3e287d 58%,#8356ef);border-radius:26px}
+.intro{position:relative}.vinyl{position:absolute;right:6%;top:-15%;height:145%;aspect-ratio:1;border-radius:50%;background:repeating-radial-gradient(#0002 0 1px,#fff1 2px 3px,#0001 4px 5px),conic-gradient(from 25deg,#100c1e,#554778,#0e0a19 20%,#151124 36%,#8e699c,#171122 55%,#44305f,#110c20 86%,#100c1e);display:grid;place-items:center;box-shadow:0 10px 48px #0b052999;transform:rotate(-18deg)}
+.vinyl div{border:6px solid #120c21;display:grid;place-items:center;width:38%;aspect-ratio:1;border-radius:50%;background:linear-gradient(135deg,#ffd6ab,#f382c9 46%,#8150e8);color:#231637}
+#status{font-weight:700;font-size:14px}#status:before{content:'';display:inline-block;width:9px;height:9px;border-radius:50%;background:#fec573;margin-right:9px}#status.live:before{background:#62e9ba;box-shadow:0 0 12px #42dbac88}
+h1{font-size:clamp(34px,5vw,58px);letter-spacing:-.055em;line-height:1.03;margin:18px 0 26px;font-weight:800}em{font-style:normal;color:#cfb9ff}
+.cta{width:fit-content;background:#f4efff;color:#211639;border:0}.cta:hover{background:#dac9ff}
+.stats,.grid,.commands{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+article,.grid section,#comandos,dialog{border:1px solid var(--line);background:#171620;border-radius:20px;padding:24px}
+article{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:4px 14px}
+article svg{grid-row:span 2}strong{font-size:24px}article span,p,footer,.row small,.commands span{color:var(--muted);font-size:14px}
+.grid{grid-template-columns:repeat(2,minmax(0,1fr));margin:18px 0}
+h2{margin:0;letter-spacing:-.7px;font-size:22px}p{margin:6px 0 20px;line-height:1.6}
+.row{padding:14px 0;gap:14px;border-top:1px solid var(--line);font-weight:700}
+.row span{flex:1;overflow-wrap:anywhere}.row small,b{display:block}.row small{font-weight:500;margin-top:4px}.row b{white-space:nowrap}.row i{font-style:normal;color:#73ebbd;font-size:13px}
+#filters{gap:6px;flex-wrap:wrap;margin-bottom:16px}#filters button{font-size:13px;padding:6px 12px;border-radius:18px;min-height:36px}
+[aria-pressed=true]{background:#473278;border-color:#987ae0}
+#empty{text-align:center;padding:46px 0}#empty button{margin:auto}.wave{display:flex;align-items:center;justify-content:center;gap:4px;height:78px}.wave i{width:4px;background:linear-gradient(#dd9bf6,#8059fa);border-radius:3px}
+.commands{grid-template-columns:repeat(3,1fr)}.commands button{text-align:left;justify-content:space-between;padding:16px}.commands svg{flex:none}.commands b{font-size:17px;margin-bottom:4px}
+footer{justify-content:space-between;padding:32px 0}dialog{width:min(460px,92%);color:white}dialog::backdrop{background:#05040ac9}#close{float:right}label,select{display:block;margin:16px 0;width:100%}#logout,#feedback{margin-top:12px}
+#toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);padding:12px 20px;background:#eee8ff;color:#201432;border-radius:14px}
+@media(max-width:850px){.stats,.commands{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}.vinyl{right:-15%}nav{gap:14px}}
+@media(max-width:620px){nav>a:not(.logo){display:none}.hero{padding:28px 20px;margin-top:16px}.vinyl{height:95%;right:-36%;top:2%;opacity:.68}.commands{grid-template-columns:1fr}.stats,.grid{gap:10px}article{padding:16px;gap:5px}.stats svg{grid-row:auto}article span{grid-column:span 2}strong{font-size:18px}.grid section,#comandos{padding:16px}#filters button{padding:6px 9px}.row{gap:9px;font-size:14px}footer{font-size:12px}}
+nav>a.cta{display:flex;color:#211639}
+.grid section,.stats article,.commands button{min-width:0}
+.wave{gap:clamp(2px,.7vw,4px)}.wave i{min-width:0}
+@media(max-width:620px){.grid{grid-template-columns:minmax(0,1fr)}.vinyl{right:-107px;height:84%;top:8%}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}article span{overflow-wrap:anywhere}}
+</style>

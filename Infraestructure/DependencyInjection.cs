@@ -20,8 +20,10 @@ public static class DependencyInjection
         services.AddSingleton<DiscordSocketClient>(_ =>
             new DiscordSocketClient(new DiscordSocketConfig
             {
+                AlwaysDownloadUsers = configuration.GetValue<bool>("Community:Members"),
                 // Gateway Intents eventos que debe recibir el bot.
-                GatewayIntents = GatewayIntents.Guilds | GatewayIntents.GuildVoiceStates
+                GatewayIntents = GatewayIntents.Guilds | GatewayIntents.GuildVoiceStates |
+                    (configuration.GetValue<bool>("Community:Members") ? GatewayIntents.GuildMembers : GatewayIntents.None)
             })
         );
 
@@ -33,6 +35,8 @@ public static class DependencyInjection
         });
 
         // AddHostedService es un servicio que se ejecuta en segundo plano, en este caso el bot de discord.
+        services.AddSingleton<Community>();
+        services.AddHostedService(sp => sp.GetRequiredService<Community>());
         services.AddHostedService<DiscordBotService>();
         services.AddLavalink();
         services.AddSingleton<SpotifyCatalog>();
@@ -50,13 +54,16 @@ public static class DependencyInjection
 
         // Registra IHttpClientFactory, que TwitchApiService recibe en su constructor.
         services.AddHttpClient();
+        services.AddSingleton<GameCatalog>();
+        services.AddSingleton<Dashboard>();
+        services.AddHostedService(sp => sp.GetRequiredService<Dashboard>());
+        services.AddHostedService<GameDealsService>();
 
         if (!string.IsNullOrWhiteSpace(configuration["Twitch:ClientId"]) &&
             !string.IsNullOrWhiteSpace(configuration["Twitch:ClientSecret"]))
         {
             services.AddSingleton<TwitchApiService>();
-            if (ulong.TryParse(configuration["Discord:StreamChannelId"], out _))
-                services.AddHostedService<TwitchMonitorService>();
+            services.AddHostedService<TwitchMonitorService>();
         }
 
         return services;

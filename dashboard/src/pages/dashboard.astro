@@ -1,0 +1,46 @@
+---
+import '@fontsource-variable/manrope';
+import {AudioLines,LayoutDashboard,Users,Shield,ShieldCheck,Hash,Music2,Gamepad2,Cake,Hand,Radio,History,Settings,LogOut,ArrowLeft,RefreshCw,Menu} from 'lucide-astro';
+import '../admin.css';
+const pages=[
+ ['General',LayoutDashboard],['Miembros',Users],['Moderación',Shield],['Roles',ShieldCheck],['Canales',Hash],
+ ['Música',Music2],['Videojuegos',Gamepad2],['Cumpleaños',Cake],['Bienvenidas',Hand],
+ ['Twitch',Radio],['Registros',History],['Configuración',Settings]
+] as const;
+---
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="robots" content="noindex,nofollow"/><meta name="referrer" content="no-referrer"/>
+  <title>Administración · Synapz</title>
+</head>
+<body>
+<div id="login">
+  <article>
+    <a href="/" class="brand"><AudioLines/>Synapz</a>
+    <div class="art"><div><AudioLines size={56}/></div></div>
+    <small>ACCESO PRIVADO</small>
+    <h1>Tu servidor, en un solo lugar</h1>
+    <p>Entrá con tu cuenta de Discord para gestionar los servidores donde tenés permiso de administración.</p>
+    <button class="primary" id="signin">Continuar con Discord</button>
+    <p id="info" role="status">También podés abrir el enlace privado de <b>/panel</b> en Discord.</p>
+    <a href="/"><ArrowLeft size={16}/> Volver al sitio público</a>
+  </article>
+</div>
+<div id="app" hidden>
+  <aside>
+    <a href="/" class="brand"><AudioLines/>Synapz</a>
+    <select id="guild" aria-label="Servidor"></select>
+    <nav>{pages.map(([label,Icon],i)=><button data-tab={i}><Icon size={18}/>{label}</button>)}</nav>
+    <button id="logout"><LogOut size={18}/>Cerrar sesión</button>
+  </aside>
+  <main>
+    <header><button id="menu" aria-label="Menú"><Menu/></button><div><small id="server"></small><h1 id="title"></h1></div><button id="refresh" title="Actualizar" aria-label="Actualizar"><RefreshCw size={17}/></button><b id="user"></b></header>
+    <div id="content"></div>
+  </main>
+</div>
+<dialog><form id="confirm"><h2>Confirmar acción</h2><p></p><div class="line"><button type="button" id="cancel">Cancelar</button><button class="danger">Confirmar</button></div></form></dialog>
+<div id="toast" role="status" hidden></div>
+<script>import '../admin';</script>
+</body></html>

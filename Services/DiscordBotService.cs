@@ -37,6 +37,8 @@ public class DiscordBotService : BackgroundService
         {
             await _interactions.AddModuleAsync<GeneralModule>(_services);
             await _interactions.AddModuleAsync<MusicModule>(_services);
+            await _interactions.AddModuleAsync<GameModule>(_services);
+            await _interactions.AddModuleAsync<CommunityModule>(_services);
         }
 
         var token = Environment.GetEnvironmentVariable("DISCORD_TOKEN")

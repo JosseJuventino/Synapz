@@ -12,6 +12,30 @@ namespace Synapz.Bot.Music;
 public sealed record SongItem(LavalinkTrack Track, string Query, int Next, string[] Tried) : ITrackQueueItem
 {
     public TrackReference Reference => new(Track);
+    public SongRequest? Request { get; init; }
+    public ulong RequestedBy { get; init; }
+
+    public static string Label(ITrackQueueItem? item)
+    {
+        var source = (item as SongItem)?.Request?.Source;
+        var audio = item?.Track?.SourceName?.ToLowerInvariant() switch
+        {
+            "youtube" => "🔴 YouTube",
+            "soundcloud" => "🟠 SoundCloud",
+            _ => "🎵 Audio"
+        };
+        return source switch
+        {
+            SongSource.Spotify => $"🟢 Spotify → {audio}",
+            SongSource.Radio => "📻 SomaFM",
+            SongSource.YouTube when item?.Track?.SourceName == "soundcloud" => $"🔴 YouTube → {audio}",
+            _ => audio
+        };
+    }
+
+    public static string SaveUrl(ITrackQueueItem? item) =>
+        item is SongItem { Request: { Source: SongSource.Spotify } request }
+            ? $"https://open.spotify.com/track/{request.Value}" : item?.Track?.Uri?.AbsoluteUri ?? "";
 }
 
 public sealed class SongResolver(IAudioService audio, SpotifyCatalog spotify, IHttpClientFactory clients,
@@ -21,6 +45,12 @@ public sealed class SongResolver(IAudioService audio, SpotifyCatalog spotify, IH
         [TrackSearchMode.YouTube, TrackSearchMode.YouTubeMusic, TrackSearchMode.YouTube, TrackSearchMode.SoundCloud];
 
     public async Task<SongItem?> ResolveAsync(SongRequest song)
+    {
+        var result = await ResolveTrackAsync(song);
+        return result is null ? null : result with { Request = song };
+    }
+
+    private async Task<SongItem?> ResolveTrackAsync(SongRequest song)
     {
         var query = song.Value;
         string? preferred = null;
@@ -59,8 +89,31 @@ public sealed class SongResolver(IAudioService audio, SpotifyCatalog spotify, IH
         return await SearchAsync(query, 0, [], preferred);
     }
 
-    public Task<SongItem?> RetryAsync(SongItem song) =>
-        SearchAsync(song.Query, song.Next, song.Tried, null);
+    public async Task<SongItem?> RetryAsync(SongItem song)
+    {
+        var result = await SearchAsync(song.Query, song.Next, song.Tried, null);
+        return result is null ? null : result with { Request = song.Request, RequestedBy = song.RequestedBy };
+    }
+
+    public async Task<SongItem?> RelatedAsync(LavalinkTrack previous, Queue<string> recent, CancellationToken token)
+    {
+        var artist = Regex.Replace(previous.Author, @"( - Topic|VEVO)$", "", RegexOptions.IgnoreCase).Trim();
+        if (string.IsNullOrWhiteSpace(artist)) return null;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(12));
+        foreach (var mode in new[] { TrackSearchMode.YouTubeMusic, TrackSearchMode.YouTube })
+        {
+            var result = await audio.Tracks.LoadTracksAsync(artist, mode, cancellationToken: timeout.Token);
+            if (!result.HasMatches) continue;
+            var options = result.Tracks.Where(t => !t.IsLiveStream && t.Duration.TotalMinutes is > 1 and < 12
+                && t.Identifier != previous.Identifier && !recent.Contains(t.Identifier)
+                && !Similar(previous.Title,t.Title) && Similar(artist,Describe(t))).Take(6).ToArray();
+            if (options.Length == 0) continue;
+            var pick = options[Random.Shared.Next(options.Length)];
+            return new(pick,Describe(pick),1,[pick.Identifier]);
+        }
+        return null;
+    }
 
     private async Task<SongItem?> SearchAsync(string query, int start, string[] tried, string? preferred)
     {

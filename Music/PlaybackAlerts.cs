@@ -5,12 +5,16 @@ using Lavalink4NET.Players.Queued;
 using Lavalink4NET.Protocol.Payloads.Events;
 using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
+using Synapz.Bot.Services;
 
 namespace Synapz.Bot.Music;
 
 public sealed class PlaybackAlerts(DiscordSocketClient client, ILogger<PlaybackAlerts> log,
-    SongResolver resolver, MusicLibrary library)
+    SongResolver resolver, MusicLibrary library, Community community)
 {
+    private Community Stats => community;
+    private bool HasListeners(ulong channel) => client.GetChannel(channel) is SocketVoiceChannel voice &&
+        voice.ConnectedUsers.Any(u => !u.IsBot);
     private readonly ConcurrentDictionary<ulong, ulong> _channels = new();
 
     public void Listen(ulong guild, ulong channel) => _channels[guild] = channel;
@@ -37,6 +41,26 @@ public sealed class PlaybackAlerts(DiscordSocketClient client, ILogger<PlaybackA
     private sealed class MusicPlayer(IPlayerProperties<QueuedLavalinkPlayer, QueuedLavalinkPlayerOptions> properties,
         PlaybackAlerts alerts, SongResolver songs, MusicLibrary library, ILogger logger) : QueuedLavalinkPlayer(properties)
     {
+        private readonly Queue<string> recent = new();
+        protected override async ValueTask NotifyTrackStartedAsync(ITrackQueueItem track,
+            CancellationToken cancellationToken = default)
+        {
+            await base.NotifyTrackStartedAsync(track, cancellationToken);
+            if (track.Track is not { } playing) return;
+            if (track is not SongItem { Request.Source: SongSource.Radio })
+            {
+                recent.Enqueue(playing.Identifier);
+                if (recent.Count > 12) recent.Dequeue();
+                try { alerts.Stats.Record(GuildId, $"{playing.SourceName}:{playing.Identifier}",
+                    playing.Title, playing.Author, (track as SongItem)?.RequestedBy ?? 0); }
+                catch (Exception ex) { logger.LogError(ex,"No se guardó el ranking"); }
+            }
+            var title = track is SongItem { Request.Source: SongSource.Radio }
+                ? "Groove Salad" : $"{playing.Title} · {playing.Author}";
+            if (alerts.Stats.Read(GuildId,s=>s.Options.Announce))
+                await alerts.SendAsync(GuildId, $"▶️ **Reproduciendo** {Format.Sanitize(title)}\n{SongItem.Label(track)}");
+        }
+
         // Se decide antes del avance automático para no interrumpir la siguiente canción.
         protected override async ValueTask NotifyTrackEndedAsync(ITrackQueueItem item, TrackEndReason reason,
             CancellationToken cancellationToken = default)
@@ -44,6 +68,27 @@ public sealed class PlaybackAlerts(DiscordSocketClient client, ILogger<PlaybackA
             if (reason != TrackEndReason.LoadFailed)
             {
                 await base.NotifyTrackEndedAsync(item, reason, cancellationToken);
+                if (reason == TrackEndReason.Finished && CurrentTrack == null && Queue.IsEmpty &&
+                    RepeatMode == TrackRepeatMode.None && item.Track is { IsLiveStream:false } last &&
+                    alerts.HasListeners(VoiceChannelId) && alerts.Stats.Read(GuildId,s => s.Autoplay))
+                {
+                    try
+                    {
+                        var next = await songs.RelatedAsync(last, new Queue<string>(recent), cancellationToken);
+                        var mutex = library.GuildLock(GuildId);
+                        await mutex.WaitAsync(cancellationToken);
+                        try
+                        {
+                            if (CurrentTrack != null || !Queue.IsEmpty || State == PlayerState.Destroyed ||
+                                !alerts.HasListeners(VoiceChannelId) || !alerts.Stats.Read(GuildId,s => s.Autoplay)) return;
+                            if (next != null) await PlayAsync(next, enqueue:false, cancellationToken:cancellationToken);
+                            else await alerts.SendAsync(GuildId,"Autoplay no encontró otro tema del artista.");
+                        }
+                        finally { mutex.Release(); }
+                    }
+                    catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                    { logger.LogWarning(ex,"Autoplay falló en {Guild}",GuildId); }
+                }
                 return;
             }
 

@@ -1,0 +1,7 @@
+{
+  "name": "synapz-dashboard",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "astro build", "dev": "astro dev" },
+  "dependencies": { "astro": "7.5.1", "@fontsource-variable/manrope": "^5.2.0", "lucide-astro": "^0.468.0" }
+}

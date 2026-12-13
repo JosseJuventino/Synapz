@@ -5,6 +5,9 @@
 
 # dotenv files
 .env
+/dashboard/node_modules/
+/dashboard/dist/
+/dashboard/.astro/
 /Lavalink/*
 !/Lavalink/application.yml
 /Synapz-Windows.zip

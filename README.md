@@ -23,6 +23,13 @@ La instalación no copia secretos locales de Twitch o Spotify. Para usar las int
 
 | Comando | Uso |
 | --- | --- |
+| /autoplay | Consultá el estado o elegí activar verdadero/falso desde voz. Busca otro tema del artista al finalizar la cola, si hay oyentes y no hay repetición. |
+| /topmusic | Diez pistas más reproducidas desde que se habilitó el contador. No incluye radio. |
+| /perfil | Pedidos reproducidos y fecha de ingreso. Acepta un miembro opcional. |
+| /cumpleaños | Registrá DD/MM para recibir una felicitación pública, consultá sin argumentos o usá borrar. No guarda el año. |
+| /comunidad | Con permiso Administrar servidor, seleccioná un aviso y su canal. Omití el canal para desactivarlo. |
+| /panel | Abrí el dashboard. Administradores reciben por Discord un enlace privado de un uso válido 2 minutos, con sesión de 30 minutos. |
+| /search juego | Buscá juegos de pago y gratuitos en Steam, Xbox y Epic Games. Los precios regionales de Epic se consultan en EGData y las promociones gratuitas directamente en Epic. |
 | /join y /leave | Entrar o salir y descartar la cola. /play también conecta automáticamente. |
 | /play url | Buscar por nombre en YouTube y después en SoundCloud, o pegar un enlace HTTPS de YouTube, Spotify o SoundCloud. Se admite una canción por pedido. |
 | /pause y /resume | Pausar y continuar. |
@@ -36,9 +43,29 @@ La instalación no copia secretos locales de Twitch o Spotify. Para usar las int
 
 Los controles son para quienes están en el mismo canal de voz. Cada lista admite hasta 50 pistas y se guarda en %LOCALAPPDATA%\Synapz\playlists por servidor y usuario. La cola activa es temporal.
 
-Para enlaces de canciones de Spotify, Synapz busca el título y el artista en la Web API si configuraste Spotify:ClientId y Spotify:ClientSecret. Si no están disponibles, consulta los metadatos públicos de la canción y, como último recurso, el título de oEmbed. El audio se busca en YouTube o SoundCloud y puede ser otra versión. Las playlists guardan la versión encontrada.
+Al iniciar cada pista, Synapz anuncia el título y la fuente en el último canal de texto donde recibió un pedido de música. Por ejemplo, 🟢 Spotify → 🔴 YouTube indica el origen del pedido y la plataforma que aporta el audio. Las nuevas listas conservan el enlace original de Spotify.
+
+Para enlaces de canciones de Spotify, Synapz busca el título y el artista en la Web API si configuraste Spotify:ClientId y Spotify:ClientSecret. Si no están disponibles, consulta los metadatos públicos de la canción y, como último recurso, el título de oEmbed. El audio se busca en YouTube o SoundCloud y puede ser otra versión.
 
 Si YouTube rechaza la consulta directa, Synapz busca el identificador del video y comprueba que coincida antes de buscar por título. El cliente TV con OAuth puede reproducir videos cuyos metadatos obtiene otro cliente de Lavalink.
+
+## Ofertas de videojuegos
+
+Configurá la variable de entorno `Deals__ChannelId` con el ID de un canal de texto o anuncios y reiniciá Synapz. El bot necesita ver el canal y enviar mensajes. Si el canal bloquea los envíos para @everyone, permití «Enviar mensajes» en una excepción para Synapz. No necesita administrador. Sin la variable, los avisos quedan desactivados.
+
+Al iniciar y cada seis horas, Synapz consulta las ofertas destacadas de Steam y Xbox y las promociones gratuitas de Epic Games para El Salvador. Publica hasta dos por tienda en un solo resumen si hay novedades o precios menores. Guarda los últimos precios consultados en la carpeta local de datos de Synapz. Los avisos no abarcan todo el catálogo.
+
+## Comunidad y dashboard
+
+Los archivos community-*.json se guardan en el directorio local de datos de Synapz y no deben servirse como archivos web. Las felicitaciones se verifican cada cinco minutos desde las 09:00 de El Salvador. En años no bisiestos, el 29 de febrero se celebra el 28.
+
+Para bienvenidas habilitá Server Members Intent en Discord antes de activar Community__Members=true. Panel__Guild selecciona el servidor. Panel__Welcome y Panel__Birthdays indican los canales iniciales. Los cambios posteriores se guardan por servidor. Usá Panel__Url con el origen HTTPS sin barra final.
+
+Desde dashboard ejecutá npm ci y npm run build. Publicá únicamente dist y reenviá /api/ al servicio local http://127.0.0.1:5187/api/ conservando el encabezado Origin. La vista pública muestra miembros totales, ranking, reproducciones, estado de autoplay y ofertas. Se actualiza cada 30 segundos.
+
+La administración privada está en /dashboard/. Para entrar desde la web, habilitá Public Client en Discord y registrá el origen HTTPS seguido de /dashboard/ como URL de retorno de OAuth2. Synapz usa PKCE y el alcance identify. También se puede entrar mediante /panel. No registres las cadenas de consulta de la URL de retorno en el proxy. Las sesiones duran 30 minutos y se invalidan al reiniciar el bot.
+
+El selector incluye los servidores compartidos con Synapz donde el usuario tiene Administrar servidor. Las acciones de moderación, roles y canales requieren permisos adicionales del usuario y del bot y respetan la jerarquía de roles. La administración de permisos de canales cubre ver y enviar mensajes por rol. El registro conserva los últimos 250 ingresos y acciones del panel. La gráfica conserva hasta 90 días y muestra los últimos 30 días registrados. El calendario muestra únicamente día y mes de los miembros que registraron su cumpleaños.
 
 ## Diagnóstico
 

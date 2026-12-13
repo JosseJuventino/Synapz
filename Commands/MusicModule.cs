@@ -8,12 +8,13 @@ using Lavalink4NET.Players.Queued;
 using Lavalink4NET.Tracks;
 using Microsoft.Extensions.Logging;
 using Synapz.Bot.Music;
+using Synapz.Bot.Services;
 
 namespace Synapz.Bot.Commands;
 
 [RequireContext(ContextType.Guild)]
 public sealed class MusicModule(IAudioService audio, MusicLibrary library, SongResolver resolver,
-    PlaybackAlerts alerts, ILogger<MusicModule> logger)
+    PlaybackAlerts alerts, ILogger<MusicModule> logger, Community community)
     : InteractionModuleBase<SocketInteractionContext>
 {
     [SlashCommand("play", "Reproducí una canción o agregala a la cola.", runMode: RunMode.Async)]
@@ -33,11 +34,21 @@ public sealed class MusicModule(IAudioService audio, MusicLibrary library, SongR
         var player = await PlayerAsync(join: true);
         if (player is null) return JoinError;
         alerts.Listen(Context.Guild.Id, Context.Channel.Id);
-        var position = await player.PlayAsync(track);
+        var position = await player.PlayAsync(track with { RequestedBy = Context.User.Id });
         var title = song.Source == SongSource.Radio ? "📻 Groove Salad · SomaFM" : Title(track.Track);
         var user = Context.User.Username;
-        return position == 0 ? $"▶️ Reproduciendo {title} · Pedido por {user}"
-            : $"🎶 En cola (#{position}) · {title} · Agregado por {user}";
+        return position == 0 ? $"✅ Pedido de {user} recibido · {SongItem.Label(track)}"
+            : $"🎶 En cola (#{position}) · {title} · {SongItem.Label(track)} · Agregado por {user}";
+    });
+
+    [SlashCommand("autoplay", "Continuá con música similar al terminar la cola.", runMode: RunMode.Async)]
+    public Task AutoplayAsync(bool? activar = null) => RunAsync(() =>
+    {
+        var id = Context.Guild.Id;
+        if (activar.HasValue) community.Update(id,s => s.Autoplay = activar.Value);
+        return Task.FromResult(community.Read(id,s => s.Autoplay)
+            ? "Autoplay activo. Al terminar la cola buscaré otro tema del artista."
+            : "Autoplay desactivado. Usá /autoplay activar:True para encenderlo.");
     });
 
     [SlashCommand("join", "Conectá a Synapz a tu canal de voz.", runMode: RunMode.Async)]
@@ -80,8 +91,8 @@ public sealed class MusicModule(IAudioService audio, MusicLibrary library, SongR
     [SlashCommand("queue", "Mirá qué está sonando y qué sigue.", runMode: RunMode.Async)]
     public Task QueueAsync() => ControlAsync(player =>
     {
-        var next = player.Queue.Take(10).Select((item, i) => $"{i + 1}. {Title(item.Track)}");
-        return Task.FromResult($"🎵 {Title(player.CurrentTrack)}\nEn cola ({player.Queue.Count})\n" +
+        var next = player.Queue.Take(10).Select((item, i) => $"{i + 1}. {SongItem.Label(item)} · {Title(item.Track)}");
+        return Task.FromResult($"🎵 {Title(player.CurrentTrack)} · {SongItem.Label(player.CurrentItem)}\nEn cola ({player.Queue.Count})\n" +
             string.Join("\n", next));
     });
 
@@ -132,8 +143,8 @@ public sealed class MusicModule(IAudioService audio, MusicLibrary library, SongR
             var player = await PlayerAsync();
             if (player?.CurrentTrack is not { } current) return Empty;
             if (player.Queue.Count >= MusicLibrary.MaxTracks) return "La lista admite hasta 50 canciones.";
-            var urls = player.Queue.Select(x => x.Track?.Uri?.AbsoluteUri ?? "")
-                .Prepend(current.Uri?.AbsoluteUri ?? "").ToArray();
+            var urls = player.Queue.Select(SongItem.SaveUrl)
+                .Prepend(SongItem.SaveUrl(player.CurrentItem)).ToArray();
             if (urls.Any(url => !SongRequest.CanSave(url)))
                 return "Hay una pista sin enlace guardable.";
             await library.SaveAsync(guild, user, name, urls);
@@ -151,7 +162,7 @@ public sealed class MusicModule(IAudioService audio, MusicLibrary library, SongR
             target ??= await PlayerAsync(join: true);
             if (target is null) return JoinError;
             alerts.Listen(guild, Context.Channel.Id);
-            await target.PlayAsync(track);
+            await target.PlayAsync(track with { RequestedBy = Context.User.Id });
             added++;
         }
         return $"Agregué {added} de {tracks.Length} pistas de {name}.";
