@@ -103,10 +103,15 @@ public sealed partial class Dashboard
                Field("stores").Split(',').Any(x=>x is not ("Xbox" or "Steam" or "Epic Games")))return false;
             var streamers=Field("streamers").ToLowerInvariant().Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries).Distinct().ToArray();
             if(streamers.Length>20 || streamers.Any(x=>!Regex.IsMatch(x,"^[a-z0-9_]{1,25}$")))return false;
+            var tiktok = (input["tikTok"] is null ? old.Options.TikTok : Field("tikTok"))
+                .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                .Select(x => x.TrimStart('@').ToLowerInvariant()).Distinct().ToArray();
+            if (tiktok.Length > 20 || tiktok.Any(x => !Regex.IsMatch(x, @"^[a-z0-9_.]{1,24}\z") || x.EndsWith('.')))
+                return false;
             community.Update(g.Id,s=>{
                 s.Welcome=Id("welcome");s.Birthdays=Id("birthday");s.Autoplay=Flag("autoplay");
                 s.Options=new(Field("greeting"),Field("celebration"),Field("deals"),Field("stores"),discount,
-                    Field("twitch"),string.Join(',',streamers),Flag("announce"));
+                    Field("twitch"),string.Join(',',streamers),Flag("announce"),string.Join(',',tiktok));
             });
             return true;
         }

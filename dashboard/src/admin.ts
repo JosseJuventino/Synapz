@@ -164,7 +164,7 @@ function render(){
       '<label>Descuento mínimo (%)<input required name="discount" type="number" value="'+o.discount+'" min="1" max="100"/></label>'+
       ['Steam','Xbox','Epic Games'].map(s=>checkbox(s,s,o.stores.split(',').includes(s))).join(''))+'</article>',
     calendar,()=>message(false),
-    ()=>'<article><h2>Alertas de directos</h2>'+setting(channel('twitch',o.twitch)+'<label>Hasta 20 nombres de Twitch separados por coma<textarea name="streamers">'+esc(o.streamers)+'</textarea></label>')+'</article>',
+    ()=>'<article><h2>Alertas de directos</h2><p>Twitch y TikTok comparten el canal de avisos. Separa los usuarios con comas.</p>'+setting(channel('twitch',o.twitch)+'<label>Twitch · hasta 20 usuarios<textarea name="streamers">'+esc(o.streamers)+'</textarea></label><label>TikTok · hasta 20 usuarios<textarea name="tikTok" placeholder="@usuario, @otro">'+esc(o.tikTok??'')+'</textarea></label>')+'</article>',
     ()=>'<article><h2>Actividad de Synapz</h2><p>Últimos 250 ingresos y acciones del panel</p>'+events(data.events)+'</article>',
     ()=>'<article><h2>Comportamiento del bot</h2>'+setting(checkbox('autoplay','Autoplay',data.autoplay)+checkbox('announce','Anunciar cada canción',o.announce))+
       '<h3>Permisos disponibles para vos y Synapz</h3>'+Object.entries({Moderación:p.timeout,Expulsión:p.kick,Baneo:p.ban,Roles:p.roles,Canales:p.channels}).map(([k,v])=>'<div class="record"><span class="grow">'+k+'</span>'+tag(v?'Disponible':'Falta permiso')+'</div>').join('')+'</article>'];

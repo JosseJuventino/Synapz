@@ -13,11 +13,12 @@ public record GuildOptions(
     string Greeting = "¡Hola, {usuario}! Usá **/perfil** para ver tus estadísticas, **/play** para poner música y **/search** para encontrar juegos.",
     string Celebration = "🎂 ¡Feliz cumpleaños, {usuario}! Que hoy te sobren buenas partidas y buena música.",
     string Deals = "0", string Stores = "Steam,Xbox,Epic Games", int Discount = 1,
-    string Twitch = "0", string Streamers = "", bool Announce = true);
+    string Twitch = "0", string Streamers = "", bool Announce = true, string TikTok = "");
 public record EventEntry(DateTimeOffset Date,string Actor,string Action,string Target);
 public record DayStats(int Members,int Plays);
 public sealed class GuildStats
 {
+    public int StreamerListVersion { get; set; }
     public GuildOptions Options { get; set; } = new();
     public List<EventEntry> Events { get; set; } = [];
     public Dictionary<string,DayStats> Days { get; set; } = new();
@@ -57,6 +58,14 @@ public sealed class Community(DiscordSocketClient client, IConfiguration config,
                     data=JsonSerializer.Deserialize<GuildStats>(raw)!;
                     if(!raw.Contains("\"Options\":",StringComparison.Ordinal)) data.Options=initial;
                 }
+                if (primary && data.StreamerListVersion < 1)
+                {
+                    const string login = "rz____12";
+                    var streamers = data.Options.Streamers.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+                    if (!streamers.Contains(login, StringComparer.OrdinalIgnoreCase))
+                        data.Options = data.Options with { Streamers = string.Join(",", streamers.Append(login)) };
+                    data.StreamerListVersion = 1;
+                }
                 cache.Add(id,data);
             }
             return read(data);
@@ -67,7 +76,8 @@ public sealed class Community(DiscordSocketClient client, IConfiguration config,
     {
         Directory.CreateDirectory(directory);
         var file = PathFor(id);
-        var next = new GuildStats { Welcome=data.Welcome, Birthdays=data.Birthdays, Autoplay=data.Autoplay,
+        var next = new GuildStats { StreamerListVersion=data.StreamerListVersion,
+            Welcome=data.Welcome, Birthdays=data.Birthdays, Autoplay=data.Autoplay,
             Songs=new(data.Songs), People=new(data.People), Options=data.Options, Events=[..data.Events], Days=new(data.Days) };
         change(next);
         File.WriteAllText(file+".tmp", JsonSerializer.Serialize(next));

@@ -72,6 +72,7 @@ public class TwitchMonitorService : BackgroundService
         var url = $"https://www.twitch.tv/{stream.UserLogin}";
 
         var embed = new EmbedBuilder()
+            .WithAuthor($"¡{stream.UserName} acaba de iniciar directo!", "attachment://twitch.png", url)
             .WithTitle(stream.Title)
             .WithUrl(url)
             .WithColor(new Color(145, 70, 255))
@@ -92,8 +93,8 @@ public class TwitchMonitorService : BackgroundService
             )
             .Build();
 
-        await channel.SendMessageAsync(
-            text: $"🔴 ¡{stream.UserName} acaba de iniciar directo!",
+        await channel.SendFileAsync(
+            Path.Combine(AppContext.BaseDirectory, "Assets", "twitch.png"),
             embed: embed,
             components: components,
             allowedMentions: AllowedMentions.None

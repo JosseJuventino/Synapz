@@ -1,0 +1,8 @@
+{
+  "name": "synapz-tiktok",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "tiktok-live-connector": "2.6.0"
+  }
+}

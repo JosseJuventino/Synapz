@@ -10,6 +10,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <None Update="Integrations/TikTok/*" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="Assets/*.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="dashboard/public/icons/steam.png;dashboard/public/icons/xbox.png;dashboard/public/icons/epic.png"
                       LogicalName="Synapz.icons.%(Filename)%(Extension)" />
   </ItemGroup>

@@ -62,6 +62,7 @@ public static class DependencyInjection
         services.AddSingleton<Dashboard>();
         services.AddHostedService(sp => sp.GetRequiredService<Dashboard>());
         services.AddHostedService<GameDealsService>();
+        services.AddHostedService<TikTokMonitorService>();
 
         if (!string.IsNullOrWhiteSpace(configuration["Twitch:ClientId"]) &&
             !string.IsNullOrWhiteSpace(configuration["Twitch:ClientSecret"]))

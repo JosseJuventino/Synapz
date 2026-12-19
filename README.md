@@ -146,3 +146,14 @@ git diff --check
 | El bot se conecta pero no suena | El permiso Speak, si está muteado en el server y el UDP de salida. Probá `/radio` con la cola vacía para saber si es la voz o la búsqueda de canciones. |
 | Discord rechaza el `redirect_uri` | Compará esquema, hostname, puerto, path y slash final con el redirect registrado en esa misma app. |
 | Deploy en Windows Server | En una instalación x64 limpia, corré [instalar-servidor.ps1](instalar-servidor.ps1) como administrador. Revisá la tarea programada de Synapz y `C:\Program Files\Synapz\logs\bot.log`. No corrás dos instancias con el mismo token. |
+## Avisos de TikTok LIVE
+
+Con Node.js 24 o superior disponible en el PATH del servicio, ejecuta desde la raíz del proyecto y también desde la carpeta publicada tras cada despliegue limpio:
+
+```sh
+npm ci --prefix Integrations/TikTok --omit=dev --ignore-scripts
+```
+
+En **Directos**, elige el canal compartido con Twitch y guarda hasta 20 usuarios de TikTok separados por comas. Una lista vacía desactiva las consultas. El conector no oficial consulta cada minuto y puede verse afectado por cambios o bloqueos de TikTok. El bot recuerda la última sala avisada por cuenta y servidor en memoria. Al reiniciar puede volver a anunciar un directo activo.
+
+Logos de [Twitch](https://img.icons8.com/color/96/twitch.png) y [TikTok](https://img.icons8.com/color/96/tiktok.png) de [Icons8](https://icons8.com/).
