@@ -20,6 +20,42 @@ public sealed class SpotifyCatalog(IHttpClientFactory clients, IConfiguration co
     private string? _token;
     private DateTimeOffset _expires;
 
+    public async Task<(string Name, List<(SongRequest Song, SpotifyTrack Info)> Tracks, int Count)?> PlaylistAsync(string id)
+    {
+        using var http = clients.CreateClient("spotify");
+        http.Timeout = TimeSpan.FromSeconds(10);
+        try
+        {
+            // The public player exposes track metadata without requiring a user's Spotify session.
+            var html = await http.GetStringAsync($"https://open.spotify.com/embed/playlist/{id}");
+            var match = Regex.Match(html, """<script id="__NEXT_DATA__"[^>]*>(.*?)</script>""", RegexOptions.Singleline);
+            if (!match.Success) return null;
+            using var doc = JsonDocument.Parse(match.Groups[1].Value);
+            var entity = doc.RootElement.GetProperty("props").GetProperty("pageProps")
+                .GetProperty("state").GetProperty("data").GetProperty("entity");
+            var list = entity.GetProperty("trackList");
+            var tracks = new List<(SongRequest, SpotifyTrack)>();
+            foreach (var item in list.EnumerateArray().Take(MusicLibrary.MaxTracks))
+            {
+                const string prefix = "spotify:track:";
+                if (!item.TryGetProperty("uri", out var uri) || uri.GetString() is not string value ||
+                    !value.StartsWith(prefix, StringComparison.Ordinal) ||
+                    !Regex.IsMatch(value[prefix.Length..], @"\A[a-zA-Z0-9]{22}\z") ||
+                    !item.TryGetProperty("title", out var title) || title.GetString() is not { Length: > 0 } name)
+                    continue;
+                var artist = item.TryGetProperty("subtitle", out var subtitle) ? subtitle.GetString() : null;
+                tracks.Add((new(SongSource.Spotify, value[prefix.Length..]), new(name, artist ?? "", null)));
+            }
+            return (entity.GetProperty("title").GetString() ?? "Spotify", tracks, list.GetArrayLength());
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException
+            or KeyNotFoundException or InvalidOperationException)
+        {
+            log.LogWarning("No se pudo leer la lista pública de Spotify {Id}", id);
+            return null;
+        }
+    }
+
     public async Task<SpotifyTrack?> FindAsync(string id)
     {
         using var http = clients.CreateClient("spotify");

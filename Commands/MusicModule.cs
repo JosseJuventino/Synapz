@@ -13,7 +13,7 @@ using Synapz.Bot.Services;
 namespace Synapz.Bot.Commands;
 
 [RequireContext(ContextType.Guild)]
-public sealed class MusicModule(IAudioService audio, MusicLibrary library, SongResolver resolver,
+public sealed class MusicModule(IAudioService audio, MusicLibrary library, SongResolver resolver, SpotifyCatalog spotify,
     PlaybackAlerts alerts, ILogger<MusicModule> logger, Community community, SongCard cards)
     : InteractionModuleBase<SocketInteractionContext>
 {
@@ -25,7 +25,7 @@ public sealed class MusicModule(IAudioService audio, MusicLibrary library, SongR
         return new(alerts.Card(Context.Guild.Id, item, paused), alerts.Controls(item, paused));
     }
 
-    [SlashCommand("play", "Reproducí una canción o agregala a la cola.", runMode: RunMode.Async)]
+    [SlashCommand("play", "Reproducí una canción o una lista pública de Spotify (hasta 50 canciones).", runMode: RunMode.Async)]
     public Task PlayAsync([Summary("url", "Nombre y artista o enlace de YouTube, Spotify o SoundCloud")] string url) =>
         PlayOneAsync(url);
 
@@ -36,7 +36,9 @@ public sealed class MusicModule(IAudioService audio, MusicLibrary library, SongR
     {
         var song = SongRequest.Parse(query);
         if (song is null)
-            return "Escribí el nombre o pegá un enlace HTTPS de una canción de YouTube, Spotify o SoundCloud.";
+            return "Escribí el nombre o pegá un enlace HTTPS de YouTube, SoundCloud o Spotify (canción o lista pública).";
+        if (song.Source == SongSource.SpotifyPlaylist)
+            return await PlaySpotifyPlaylistAsync(song.Value);
         var track = await resolver.ResolveAsync(song);
         if (track is null) return "No encontré esa canción. Probá con el título y el artista o con otro enlace.";
         var player = await PlayerAsync(join: true);
@@ -48,6 +50,35 @@ public sealed class MusicModule(IAudioService audio, MusicLibrary library, SongR
         if (position == 0) return ActiveCard(player, item);
         return cards.Build(item, Context.User, Context.Client.CurrentUser, $"En cola · #{position}");
     });
+
+    private async Task<string> PlaySpotifyPlaylistAsync(string id)
+    {
+        if (await spotify.PlaylistAsync(id) is not { } list)
+            return "No pude leer la lista de Spotify. Revisá que sea pública y que el enlace siga vigente.";
+        if (list.Tracks.Count == 0) return "La lista no contiene canciones disponibles.";
+
+        QueuedLavalinkPlayer? player = null;
+        var added = 0;
+        // Resolve small batches concurrently, but enqueue in the original Spotify order.
+        foreach (var batch in list.Tracks.Chunk(3))
+        {
+            var items = await Task.WhenAll(batch.Select(x => resolver.ResolveAsync(x.Song, x.Info)));
+            foreach (var item in items)
+            {
+                if (item is null) continue;
+                if (player is null)
+                {
+                    player = await PlayerAsync(join: true);
+                    if (player is null) return JoinError;
+                    alerts.Listen(Context.Guild.Id, Context.Channel.Id);
+                }
+                await player.PlayAsync(item with { RequestedBy = Context.User.Id });
+                added++;
+            }
+        }
+        var limit = list.Count > MusicLibrary.MaxTracks ? $" Solo busqué las primeras {MusicLibrary.MaxTracks}." : "";
+        return $"Agregué {added} de {list.Count} pistas de {list.Name}.{limit}";
+    }
 
     [SlashCommand("autoplay", "Continuá con música similar al terminar la cola.", runMode: RunMode.Async)]
     public Task AutoplayAsync(bool? activar = null) => RunAsync(() =>

@@ -59,10 +59,10 @@ public sealed class SongResolver(IAudioService audio, SpotifyCatalog spotify, IH
     private static readonly TrackSearchMode[] Modes =
         [TrackSearchMode.YouTube, TrackSearchMode.YouTubeMusic, TrackSearchMode.YouTube, TrackSearchMode.SoundCloud];
 
-    public async Task<SongItem?> ResolveAsync(SongRequest song)
+    public async Task<SongItem?> ResolveAsync(SongRequest song, SpotifyTrack? info = null)
     {
-        SpotifyTrack? info = null;
-        if (song.Source == SongSource.Spotify && (info = await spotify.FindAsync(song.Value)) is null) return null;
+        if (song.Source == SongSource.SpotifyPlaylist) return null;
+        if (song.Source == SongSource.Spotify && (info ??= await spotify.FindAsync(song.Value)) is null) return null;
         var result = await ResolveTrackAsync(song, info?.Query);
         return result is null ? null : result with { Request = song,
             Meta = info is null ? null : new(info.Title, info.Artist, info.Cover, $"https://open.spotify.com/track/{song.Value}") };

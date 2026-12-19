@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace Synapz.Bot.Music;
 
-public enum SongSource { Search, YouTube, SoundCloud, Spotify, Radio }
+public enum SongSource { Search, YouTube, SoundCloud, Spotify, Radio, SpotifyPlaylist }
 
 public sealed record SongRequest(SongSource Source, string Value)
 {
@@ -23,8 +23,8 @@ public sealed record SongRequest(SongSource Source, string Value)
         {
             case "open.spotify.com":
                 if (path.Length == 3 && path[0].StartsWith("intl-")) path = path[1..];
-                return path is ["track", var id] && Regex.IsMatch(id, "^[A-Za-z0-9]{22}$")
-                    ? new(SongSource.Spotify, id) : null;
+                return path is ["track" or "playlist", var id] && Regex.IsMatch(id, "^[A-Za-z0-9]{22}$")
+                    ? new(path[0] == "playlist" ? SongSource.SpotifyPlaylist : SongSource.Spotify, id) : null;
 
             case "youtu.be":
             case "youtube.com":
@@ -49,5 +49,5 @@ public sealed record SongRequest(SongSource Source, string Value)
         }
     }
 
-    public static bool CanSave(string url) => Parse(url) is { Source: not SongSource.Search };
+    public static bool CanSave(string url) => Parse(url) is { Source: not (SongSource.Search or SongSource.SpotifyPlaylist) };
 }
